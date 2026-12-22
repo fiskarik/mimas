@@ -1,5 +1,7 @@
 'use client';
 
+import {RecordingPlayer} from './recording-player';
+
 import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,AudioLines,Loader2,Mic,MicOff,RefreshCw,Square,Video,Volume2} from 'lucide-react';
 import {AnswerReport,OverallScore} from './answer-report';
@@ -245,7 +247,7 @@ export default function AIDemo({linkedAccess,onExit,linkedOpportunity,mediaStrea
               :recording==='completed'?<>
                 {recordingStatus?.incomplete&&<p role="status" className="warning">Видеозапись прервана и содержит только сохранённую часть интервью.</p>}
                 <button className="secondary" onClick={()=>void openVideo()}><Video size={16}/> {videoUrl?'Обновить ссылку на запись':'Посмотреть запись'}</button>
-                {videoUrl&&<video controls preload="none" src={videoUrl}>Браузер не поддерживает воспроизведение видео.</video>}
+                {videoUrl&&<RecordingPlayer key={videoUrl} src={videoUrl}/>}
                 <p className="tiny muted">Запись удаляется через 30 дней. Текстовый отчёт остаётся доступен.</p>
               </>:uploading?<p role="status">Загружаем запись. Оставьте страницу открытой до окончания загрузки.</p>
               :<>

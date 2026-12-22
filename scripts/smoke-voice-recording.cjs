@@ -47,6 +47,14 @@ const assert = require('node:assert/strict');
         case '/events': return ok({accepted: true});
         case '/start': session.phase = 'WAITING_FOR_ANSWER'; return ok(session);
         case '': return ok(session);
+        case '/recording/url': return ok({url: '/api/fixture.webm'});
+        case '/api/fixture.webm': {
+          const body = parts[0];
+          return route.fulfill({status: 206, headers: {
+            'Content-Type': 'video/webm', 'Accept-Ranges': 'bytes',
+            'Content-Range': 'bytes 0-' + (body.length-1) + '/' + body.length,
+          }, body});
+        }
         case '/recording/status': return ok({status: session.recording_status});
         case '/recording/init': return ok({upload_id: 'test', direct_upload: false, status: session.recording_status});
         case '/recording/parts/1':
@@ -115,6 +123,18 @@ const assert = require('node:assert/strict');
     assert.equal(parts.length, 3);
     assert.ok(parts[0].length > 1000 && parts[0].equals(parts[2]));
     assert.deepEqual(completed, {parts: [{part_number: 1, etag: '"etag"'}], interrupted: false});
+    await button('Посмотреть запись').click();
+    await page.waitForFunction(() => {
+      const v = document.querySelector('.ai-report-video video');
+      return v && v.duration > 0 && Number.isFinite(v.duration) && !v.seeking && v.currentTime === 0;
+    });
+    const video = page.locator('.ai-report-video video');
+    await video.evaluate(v => {v.muted = true; v.currentTime = v.duration / 2; return v.play();});
+    await page.waitForFunction(() => {
+      const v = document.querySelector('.ai-report-video video');
+      return v.currentTime > v.duration / 2 && v.videoWidth > 0;
+    });
+
     // Simulate an interrupted upload saved by the old recorder. The middle
     // part exceeds the relay cap. The confirmed prefix must not be sent twice.
     await page.evaluate(async () => {
@@ -146,6 +166,6 @@ const assert = require('node:assert/strict');
       {part_number: 1, etag: '"saved"'}, {part_number: 2, etag: '"etag"'}, {part_number: 3, etag: '"etag"'},
     ]});
     assert.deepEqual(errors, []);
-    console.log('PASS voice interruption, device release, report, offline retry after reload and byte-for-byte video recovery');
+    console.log('PASS voice interruption, device release, report, offline retry after reload byte-for-byte video recovery and WebM seeking');
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

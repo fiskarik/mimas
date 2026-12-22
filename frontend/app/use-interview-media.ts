@@ -127,7 +127,7 @@ class RecordingController{
       for(const part of parts)await writeOne('parts',{...part,etag:undefined} satisfies StoredPart);
     }
     this.uploadId=result.upload_id;
-    if(previous)await writeOne('meta',{...previous,uploadId:result.upload_id} satisfies StoredMeta);
+    if(previous&&previous.uploadId!==result.upload_id)await writeOne('meta',{...previous,uploadId:result.upload_id} satisfies StoredMeta);
     return result.status;
   }
   async start(){
@@ -228,9 +228,10 @@ class RecordingController{
         this.interrupted=!previous.stopped;
         this.finished=true;
       }
+      // Commit the stop marker before init reads metadata or rotates an expired upload.
+      await this.writeQueue;await this.uploadQueue;
       const serverStatus=await this.init();
       if(serverStatus==='completed'){this.completed=true;this.onStatus('complete');return true;}
-      await this.writeQueue;await this.uploadQueue;
       if(this.interrupted||this.finished)await this.recoverChunks();
       const parts=await this.uploadMissing();
       if(this.interrupted||this.finished)await this.complete(parts);
