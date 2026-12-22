@@ -89,20 +89,16 @@ export default function AIDemo({linkedAccess,onExit,linkedOpportunity,mediaStrea
     if(data?.report&&access&&linkedAccess)void refreshRecordingStatus();
   },[Boolean(data?.report),access?.id,access?.token,Boolean(linkedAccess)]);
   useEffect(()=>{
-    // Without a camera there is no video to upload: release the microphone once the interview ends.
-    if(data?.phase==='COMPLETED'&&mediaStream&&!videoStream){ending.current=true;mediaStream.getTracks().forEach(track=>track.stop());}
-  },[data?.phase,mediaStream,videoStream]);
-  useEffect(()=>{
-    if(!linkedAccess||!mediaStream||data?.phase!=='COMPLETED'||media.status!=='recording'||finalized.current)return;
+    if(data?.phase!=='COMPLETED'||!mediaStream||finalized.current)return;
+    if(videoStream&&(media.status==='starting'||media.status==='idle'))return;
     finalized.current=true;
-    setBusy(true);
-    void media.finish().then(async uploaded=>{
-      if(!uploaded)throw new Error('Видео осталось в браузере. Повторите загрузку сохранённых частей.');
-      await refreshRecordingStatus();
-      if(access)setData(await request<Session>('/'+access.id,access.token));
-      ending.current=true;mediaStream.getTracks().forEach(track=>track.stop());
-    }).catch(cause=>setError((cause as Error).message)).finally(()=>setBusy(false));
-  },[data?.phase,media.status,access?.id]);
+    ending.current=true;
+    voice.disconnect();
+    // Stop the recorder before its tracks. The upload can continue from local
+    // chunks even if the network is down, with no active camera or microphone.
+    if(videoStream&&media.status==='recording')void finalizeRecording();
+    mediaStream.getTracks().forEach(track=>track.stop());
+  },[data?.phase,mediaStream,videoStream,media.status,voice.disconnect]);
 
   async function startVoice(){
     if(!access||!data)return;
@@ -133,20 +129,7 @@ export default function AIDemo({linkedAccess,onExit,linkedOpportunity,mediaStrea
       catch{setError('Некоторые события проверки среды не удалось отправить; ответы и отчёт сохраняются.');}
       // Completing the text interview is free and must not depend on a video upload.
       const next=await request<Session>('/'+access.id+'/finish',access.token,{});
-      finalized.current=true;
       setData(next);
-      if(videoStream){
-        try{
-          const uploaded=await media.finish();
-          if(!uploaded)throw new Error('Видео осталось в браузере. Повторите загрузку сохранённых частей.');
-          await refreshRecordingStatus();
-          setData(await request<Session>('/'+access.id,access.token));
-        }catch(uploadError){
-          setError('Отчёт готов. Видео пока не загружено: '+(uploadError as Error).message);
-        }finally{
-          videoStream.getTracks().forEach(track=>track.stop());
-        }
-      }else mediaStream?.getTracks().forEach(track=>track.stop());
     }catch(cause){
       ending.current=false;setError((cause as Error).message);
       try{setData(await request<Session>('/'+access.id,access.token));}catch{/* original error remains */}
@@ -171,14 +154,20 @@ export default function AIDemo({linkedAccess,onExit,linkedOpportunity,mediaStrea
   async function refreshRecordingStatus(){
     if(!access)return;
     const response=await fetch('/api/ai/sessions/'+access.id+'/recording/status',{headers:{'X-Interview-Token':access.token},cache:'no-store'});
-    if(response.ok)setRecordingStatus(await response.json());
+    if(response.ok){
+      const next=await response.json();
+      setRecordingStatus(previous=>previous?.status==='completed'&&next.status!=='completed'?previous:next);
+    }
   }
-  async function finalizeRecording(){
-    if(!access||!mediaStream){setError('Откройте интервью с камерой, чтобы восстановить запись.');return;}
+  async function finalizeRecording(retry=false){
+    if(!access)return;
     setBusy(true);setError('');
     try{
-      if(!await media.finish())throw new Error('Не все части видео загружены. Повторите попытку.');
-      await refreshRecordingStatus();setData(await request<Session>('/'+access.id,access.token));
+      const uploaded=retry?await media.retry():await media.finish();
+      if(uploaded){
+        await refreshRecordingStatus();
+        setData(await request<Session>('/'+access.id,access.token));
+      }
     }catch(cause){setError((cause as Error).message);}finally{setBusy(false);}
   }
   async function openVideo(){
@@ -193,6 +182,9 @@ export default function AIDemo({linkedAccess,onExit,linkedOpportunity,mediaStrea
   const active=Boolean(data&&data.phase!=='CREATED'&&data.phase!=='COMPLETED'&&!data.report);
   const connected=['connecting','listening','candidate_speaking','speaking','thinking'].includes(voice.phase);
   const videoPreview=videoStream;
+  const recording=recordingStatus?.status||data?.recording_status;
+  const expired=recordingStatus?.expires_at!=null&&recordingStatus.expires_at*1000<=Date.now();
+  const uploading=media.status==='recording'||media.status==='uploading';
   useEffect(()=>{
     if(!active)return;
     const editing=(target:EventTarget|null)=>target instanceof Element&&Boolean(target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),button:not([data-voice-ptt]),[role="button"]:not([data-voice-ptt])'));
@@ -232,11 +224,11 @@ export default function AIDemo({linkedAccess,onExit,linkedOpportunity,mediaStrea
       </section>
       :!data?<section className="voice-preflight voice-loading"><Loader2 className="spin" size={32}/><h1>Загружаем интервью</h1><button className="voice-cta" disabled={busy} onClick={()=>void refresh()}>Повторить загрузку</button></section>
       :<div className="voice-session">
-        <header className="voice-session-header"><div><span className="voice-eyebrow">AITNE · {interviewKind==='general'?'ОБЩЕЕ':'ДОПОЛНИТЕЛЬНОЕ'} ГОЛОСОВОЕ ИНТЕРВЬЮ</span><h1>{linkedOpportunity?linkedOpportunity.title:'Профессиональный диалог'}</h1><p>{linkedOpportunity?.company_name||'Голосовое интервью с Aitne'}</p></div><span className="voice-session-counter">{secondsLeft!==null&&<span aria-label="Осталось времени">{String(Math.floor(secondsLeft/60)).padStart(2,'0')}:{String(secondsLeft%60).padStart(2,'0')} · </span>}{data.answers.length} ответов сохранено</span></header>
+        <header className="voice-session-header"><div><span className="voice-eyebrow">AITNE · {interviewKind==='general'?'ОБЩЕЕ':'ДОПОЛНИТЕЛЬНОЕ'} ГОЛОСОВОЕ ИНТЕРВЬЮ</span><h1>{linkedOpportunity?linkedOpportunity.title:'Профессиональный диалог'}</h1><p>{linkedOpportunity?.company_name||'Голосовое интервью с Aitne'}</p></div><span className="voice-session-counter">{secondsLeft!==null&&<span aria-label="Осталось времени">{String(Math.floor(secondsLeft/60)).padStart(2,'0')}:{String(secondsLeft%60).padStart(2,'0')} · </span>}Сохранено ответов — {data.answers.length}</span></header>
         {data.phase==='CREATED'&&<div className="voice-preflight voice-session-preflight">
           <div className="voice-preflight-head"><span className="voice-emblem"><BrandLogo tone="dark" width={132} className="voice-preflight-logo"/></span><div><span className="voice-eyebrow">ГОТОВЫ К ДИАЛОГУ?</span><h2>Проверим связь и начнём</h2></div></div>
           <div className="voice-preflight-steps"><span>{hasCamera?`Камера ${media.ready?'готова':'подключается'}`:'Без камеры'}</span><span>Микрофон {hasMicrophone?'готов':'не найден'}</span><span>{hasCamera?`Запись ${media.status==='recording'?'идёт':'ожидает'}`:'Видео не записывается'}</span></div>
-          <div className="voice-preflight-grid"><article><span className="voice-card-index">УСТРОЙСТВА</span><h3>Ваше видео</h3><div className="voice-preview-box">{videoPreview?<video ref={media.videoRef} autoPlay muted playsInline/>:<Video size={28}/>}</div><p>{hasCamera?'':'Камера не подключена — интервью пройдёт без видео, это не влияет на оценку. '}Оставьте {hasCamera?'камеру и микрофон включёнными':'микрофон включённым'} до завершения интервью. Наденьте наушники, чтобы микрофон не улавливал голос Aitne из динамиков.</p></article><article><span className="voice-card-index">СОГЛАСИЕ И ПОДКЛЮЧЕНИЕ</span><h3>Перед первым вопросом</h3><p>{interviewKind==='general'?'Общий отчёт и рейтинг увидите вы и одобренные компании. Видео остаётся доступно только вам. Голосовые ответы сохраняются в отчёте.':'Результат увидите вы и компания, открывшая вакансию. Голосовые ответы распознаются и сохраняются в отчёте.'}</p>{linkedAccess&&<CandidateMonitorPanel monitor={monitor} kind={interviewKind}/>}<button className="voice-cta" disabled={busy||!hasMicrophone||Boolean(requiresVideo&&!media.ready)||Boolean(linkedAccess&&!monitor.startReady)} onClick={()=>void startVoice()}>{busy?<Loader2 className="spin" size={18}/>:<Mic size={18}/>} Начать разговор</button></article></div>
+          <div className="voice-preflight-grid"><article><span className="voice-card-index">УСТРОЙСТВА</span><h3>Ваше видео</h3><div className="voice-preview-box">{videoPreview?<video ref={media.videoRef} autoPlay muted playsInline/>:<Video size={28}/>}</div><p>{hasCamera?'':'Камера не подключена — интервью пройдёт без видео, это не влияет на оценку. '}Оставьте {hasCamera?'камеру и микрофон включёнными':'микрофон включённым'} до завершения интервью. Наденьте наушники, чтобы микрофон не улавливал голос Aitne из динамиков.</p></article><article><span className="voice-card-index">СОГЛАСИЕ И ПОДКЛЮЧЕНИЕ</span><h3>Перед первым вопросом</h3><p>{interviewKind==='general'?'Полный отчёт с ответами и видео доступны только вам. Одобренные компании увидят рейтинг и краткий отчёт, если вы разрешите показ в профиле.':'Результат увидите вы и компания, открывшая вакансию. Голосовые ответы распознаются и сохраняются в отчёте.'}</p>{linkedAccess&&<CandidateMonitorPanel monitor={monitor} kind={interviewKind}/>}<button className="voice-cta" disabled={busy||!hasMicrophone||Boolean(requiresVideo&&!media.ready)||Boolean(linkedAccess&&!monitor.startReady)} onClick={()=>void startVoice()}>{busy?<Loader2 className="spin" size={18}/>:<Mic size={18}/>} Начать разговор</button></article></div>
         </div>}
         {active&&<section className="voice-stage" aria-label="Голосовое интервью">
           <div className="voice-stage-top"><div className="voice-stage-left"><span className="voice-live-label"><span className={connected?'voice-live-dot on':'voice-live-dot'}/> {voiceLabels[voice.phase]}</span><h2>{current?.text||'Aitne готовит следующий вопрос'}</h2><p>{current?skillNames[current.skill]||current.skill:'Дождитесь продолжения диалога'}</p><p className="voice-answer-hint">Удерживайте Пробел или кнопку ответа, пока говорите. Отпустите, когда закончите.</p><div className="voice-sound-bars" aria-hidden="true"><i/><i/><i/><i/><i/><i/><i/><i/></div></div><div className="voice-stage-camera">{videoPreview?<video ref={media.videoRef} autoPlay muted playsInline/>:<div className="voice-camera-empty"><Video size={30}/><span>{hasCamera?'Камера выключена':'Интервью без камеры'}</span></div>}<span className="voice-camera-label"><span className={media.status==='recording'?'ai-rec-dot active':'ai-rec-dot'}/> {videoStream?(media.status==='recording'?'Запись идёт':'Камера'):mediaStream?'Без видео':'Предпросмотр'}</span></div></div>
@@ -246,10 +238,25 @@ export default function AIDemo({linkedAccess,onExit,linkedOpportunity,mediaStrea
         {active&&linkedAccess&&<CandidateMonitorAlerts monitor={monitor}/>}
 
         {data.phase==='COMPLETED'&&!data.report&&<section className="voice-preflight voice-completing"><span className="voice-eyebrow">ЗАВЕРШЕНИЕ</span><h2>Интервью завершено</h2><p>Ответы сохранены. Загружаем видео и готовим отчёт.</p><div className="voice-stage-controls"><button disabled={busy||!mediaStream} onClick={()=>void finalizeRecording()}><Video size={17}/> Завершить загрузку видео</button><button disabled={busy} onClick={()=>void refresh()}><RefreshCw size={17}/> Проверить отчёт</button></div></section>}
-        {data.report&&<section className="ai-report voice-report"><div className="section-top"><div><span className="voice-eyebrow">РЕЗУЛЬТАТ ИНТЕРВЬЮ</span><h2>Отчёт по навыкам</h2><p>{data.report.overall_technical_summary}</p></div><button className="voice-cta" onClick={()=>void leave()}>{linkedAccess?(interviewKind==='general'?'К профилю':'К вакансиям'):'Новое интервью'}</button></div><p className="note">Оценка относится к устным ответам. Практические навыки и допуск к работе проверяются отдельно; решение принимает человек.</p><OverallScore rating={data.report.overall_rating}/><AnswerReport reviews={data.report.answer_reviews||[]} rubric={data.report.scoring_rubric} names={skillNames}/><details className="skill-profile" open><summary>Профиль по навыкам</summary><div className="report-skills">{data.report.skills.map(skill=><article className="card" key={skill.skill}><h3>{skillNames[skill.skill]||skill.skill}</h3><span className="badge">{typeof skill.score==='number'?`Балл: ${skill.score} из ${data.report?.overall_rating?.max_score??10}`:skill.demonstrated_level?levels[skill.demonstrated_level]:'Недостаточно данных'}</span><p>Ответов: {skill.answers_received} · обработано: {skill.evaluated_answers}</p>{skill.evidence.map(evidence=><div className="ai-evidence" key={evidence.id}><strong>{evidence.type==='positive'?'Подтверждение':evidence.type==='negative'?'Ошибка в утверждении':'Неопределённость'}</strong><p>{evidence.claim}</p><blockquote>{evidence.quote}</blockquote></div>)}</article>)}</div></details>{linkedAccess&&data.recording_status==='none'&&<p className="tiny muted">Интервью прошло без камеры, видеозаписи нет.</p>}{linkedAccess&&data.recording_status!=='none'&&<div className="ai-report-video">{recordingStatus?.incomplete&&<p role="status" className="warning">Видеозапись прервана и содержит только сохранённую часть интервью.</p>}<button className="secondary" onClick={()=>void openVideo()}><Video size={16}/> {videoUrl?'Обновить ссылку на запись':'Посмотреть запись'}</button>{videoUrl&&<video controls preload="none" src={videoUrl}>Браузер не поддерживает воспроизведение видео.</video>}<p className="tiny muted">Запись удаляется через 30 дней. Текстовый отчёт остаётся доступен.</p></div>}</section>}
+        {data.report&&<section className="ai-report voice-report"><div className="section-top"><div><span className="voice-eyebrow">РЕЗУЛЬТАТ ИНТЕРВЬЮ</span><h2>Отчёт по навыкам</h2><p>{data.report.overall_technical_summary}</p></div><button className="voice-cta" onClick={()=>void leave()}>{linkedAccess?(interviewKind==='general'?'К профилю':'К вакансиям'):'Новое интервью'}</button></div><p className="note">Оценка относится к устным ответам. Практические навыки и допуск к работе проверяются отдельно; решение принимает человек.</p><OverallScore rating={data.report.overall_rating}/><AnswerReport reviews={data.report.answer_reviews||[]} rubric={data.report.scoring_rubric} names={skillNames}/><details className="skill-profile" open><summary>Профиль по навыкам</summary><div className="report-skills">{data.report.skills.map(skill=><article className="card" key={skill.skill}><h3>{skillNames[skill.skill]||skill.skill}</h3><span className="badge">{typeof skill.score==='number'?`Балл: ${skill.score} из ${data.report?.overall_rating?.max_score??10}`:skill.demonstrated_level?levels[skill.demonstrated_level]:'Недостаточно данных'}</span><p>Ответов: {skill.answers_received} · обработано: {skill.evaluated_answers}</p>{skill.evidence.map(evidence=><div className="ai-evidence" key={evidence.id}><strong>{evidence.type==='positive'?'Подтверждение':evidence.type==='negative'?'Ошибка в утверждении':'Неопределённость'}</strong><p>{evidence.claim}</p><blockquote>{evidence.quote}</blockquote></div>)}</article>)}</div></details>
+          {linkedAccess&&recording==='none'&&<p className="tiny muted">Интервью прошло без камеры, видеозаписи нет.</p>}
+          {linkedAccess&&recording&&recording!=='none'&&<div className="ai-report-video">
+            {expired?<p>Срок хранения видеозаписи истёк. Текстовый отчёт остаётся доступен.</p>
+              :recording==='completed'?<>
+                {recordingStatus?.incomplete&&<p role="status" className="warning">Видеозапись прервана и содержит только сохранённую часть интервью.</p>}
+                <button className="secondary" onClick={()=>void openVideo()}><Video size={16}/> {videoUrl?'Обновить ссылку на запись':'Посмотреть запись'}</button>
+                {videoUrl&&<video controls preload="none" src={videoUrl}>Браузер не поддерживает воспроизведение видео.</video>}
+                <p className="tiny muted">Запись удаляется через 30 дней. Текстовый отчёт остаётся доступен.</p>
+              </>:uploading?<p role="status">Загружаем запись. Оставьте страницу открытой до окончания загрузки.</p>
+              :<>
+                <p role="status">Загрузка не завершена. Отправьте сохранённые части из браузера, где проходили интервью.</p>
+                <button className="secondary" disabled={busy} onClick={()=>void finalizeRecording(true)}>Повторить загрузку видео</button>
+              </>}
+          </div>}
+        </section>}
         {data.report?.integrity&&<IntegritySummary report={data.report.integrity} questions={data.questions}/>}
       </div>}
-      {media.error&&<p role="status" className="voice-message">{media.error}{(media.status==='interrupted'||media.status==='error')&&<button onClick={()=>void media.retry()}>Повторить загрузку видео</button>}</p>}
+      {media.error&&<p role="status" className="voice-message">{media.error}{!data?.report&&(media.status==='interrupted'||media.status==='error')&&<button onClick={()=>void media.retry()}>Повторить загрузку видео</button>}</p>}
       {voice.error&&<p role="alert" className="voice-message">{voice.error}</p>}
       {error&&<p role="alert" className="voice-message">{error}</p>}
       {notice&&<p role="status" className="voice-message">{notice}</p>}

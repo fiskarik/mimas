@@ -78,6 +78,8 @@ export function useVoiceInterview(onSession:(session:Session)=>void){
     holdingAnswer.current=false;answerFlushPending.current=false;sendingAudio.current=false;graphReady.current=false;answerAllowed.current=false;
     processor.current?.disconnect();input.current?.disconnect();sink.current?.disconnect();
     processor.current=null;input.current=null;sink.current=null;stopPlayback();
+    // A replacement AudioContext starts at zero, even after a long interview.
+    playbackAt.current=0;
     const context=audio.current;audio.current=null;
     if(context&&context.state!=='closed')void context.close();
   },[stopPlayback]);
@@ -208,7 +210,11 @@ export function useVoiceInterview(onSession:(session:Session)=>void){
         setLines(previous=>previous.at(-1)?.speaker===speaker&&previous.at(-1)?.text===message.text
           ?previous:[...previous,{speaker,text:message.text!,id:++sequence.current}]);
         if(speaker==='candidate'){answerAllowed.current=false;holdingAnswer.current=false;sendingAudio.current=false;setPhase('thinking');}
-        else awaitingPlayback.current=true;
+        else {
+          // A local interrupt after response.done has no further acknowledgement.
+          // It must not swallow the end of the next spoken question.
+          interrupted.current=false;awaitingPlayback.current=true;
+        }
         return;
       }
       if(message.type==='state'&&message.session){

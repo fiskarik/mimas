@@ -54,11 +54,13 @@ class FakeUpstream:
         self.commit_number = 0
         self.audio_chunks = 0
         self.deliveries = []
+        self.closed = False
 
     async def __aenter__(self):
         return self
 
     async def __aexit__(self, *args):
+        self.closed = True
         for task in self.deliveries:
             task.cancel()
         await asyncio.gather(*self.deliveries, return_exceptions=True)
@@ -171,7 +173,7 @@ def _harness(monkeypatch, questions, *, transcript='Мой голосовой о
                                time_budget_seconds=time_budget_seconds)
 
     def fake_connect(url, **kwargs):
-        stream = FakeUpstream('stt' if not upstreams else 'tts', questions,
+        stream = FakeUpstream('tts' if len(upstreams) == 1 else 'stt', questions,
                               transcript=transcript,
                               transcription_delay=transcription_delay,
                               fail_transcription=fail_transcription,
@@ -273,10 +275,34 @@ def test_voice_bridge_auth_speech_and_authoritative_answer(monkeypatch):
     assert submitted[0].question_id == first.id
     assert submitted[0].text == 'Мой голосовой ответ.'
     assert sum(e['type'] == 'input_audio_buffer.commit' for e in upstreams[0].sent) == 1
-    assert any(e['type'] == 'conversation.item.delete' and e['item_id'] == 'spoken-1'
-               for e in upstreams[0].sent)
+    assert upstreams[0].closed
     assert any(e['type'] == 'response.cancel' for e in upstreams[0].sent)
     assert budget.settled and budget.settled[0][1] > 0
+
+
+def test_realtime_isolates_each_answer_even_when_provider_reuses_item_ids(monkeypatch):
+    questions = [SimpleNamespace(id=f'q{i}', text=f'Вопрос {i}?') for i in range(3)]
+    app, _, upstreams, submitted, _ = _harness(monkeypatch, questions, null_committed_item_id=True)
+    frame = base64.b64encode(b'\x01\x00' * 100).decode()
+    with TestClient(app) as client:
+        with client.websocket_connect('/api/ai/sessions/interview/voice') as ws:
+            _start_voice(ws, questions[0])
+            for i, question in enumerate(questions):
+                ws.send_json({'type': 'start_answer'})
+                ws.send_json({'type': 'audio', 'audio': frame})
+                ws.send_json({'type': 'finish_answer'})
+                assert ws.receive_json()['speaker'] == 'candidate'
+                assert ws.receive_json()['type'] == 'state'
+                assert upstreams[-1 if i else 0].closed
+                if i < len(questions) - 1:
+                    assert ws.receive_json()['text'] == questions[i + 1].text
+                    assert ws.receive_json()['type'] == 'audio'
+                    assert ws.receive_json()['type'] == 'speech_stopped'
+                    ws.send_json({'type': 'playback_done'})
+            ws.send_json({'type': 'stop'})
+    assert [a.question_id for a in submitted] == [q.id for q in questions]
+    assert [s.commit_number for s in upstreams if s.kind == 'stt'] == [1, 1, 1]
+    assert upstreams[1].response_number == 3
 
 
 def test_yandex_null_commit_id_still_saves_transcript(monkeypatch):
@@ -302,8 +328,7 @@ def test_yandex_null_commit_id_still_saves_transcript(monkeypatch):
     sent_types = [event['type'] for event in upstreams[0].sent]
     assert sent_types.index('input_audio_buffer.commit') < sent_types.index('response.create')
     assert sent_types.count('response.create') == 1
-    assert any(event['type'] == 'conversation.item.delete'
-               and event['item_id'] == 'spoken-1' for event in upstreams[0].sent)
+    assert upstreams[0].closed
 
 
 @pytest.mark.parametrize('delay', [0, 0.12])

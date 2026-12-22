@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="-250 0 1000 420" fill="none">
+  <defs>
+    <linearGradient id="room" x2=".95" y2=".65">
+      <stop stop-color="#142d2a"/><stop offset=".54" stop-color="#45685a"/><stop offset="1" stop-color="#213b34"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#ffe4a8" stop-opacity=".5"/><stop offset="1" stop-color="#e0e6ba" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hair" x2=".35" y2="1">
+      <stop stop-color="#784739"/><stop offset=".45" stop-color="#492823"/><stop offset="1" stop-color="#281e20"/>
+    </linearGradient>
+    <linearGradient id="skin" x1=".2" y1=".1" x2=".8" y2="1">
+      <stop stop-color="#e59c73"/><stop offset=".46" stop-color="#ffc89b"/><stop offset="1" stop-color="#efa57e"/>
+    </linearGradient>
+    <radialGradient id="blush">
+      <stop stop-color="#eb6554" stop-opacity=".52"/><stop offset="1" stop-color="#eb6554" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shirt" x2=".85" y2="1">
+      <stop stop-color="#fff5d8"/><stop offset="1" stop-color="#a1bda2"/>
+    </linearGradient>
+    <linearGradient id="apron" x2=".8" y2="1">
+      <stop stop-color="#388263"/><stop offset="1" stop-color="#164839"/>
+    </linearGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="3"/></filter>
+    <pattern id="goods" patternUnits="userSpaceOnUse" width="270" height="92" x="30" y="107">
+      <path d="M0 81h270v11H0z" fill="#192d28"/>
+      <path d="M0 80h270v3H0z" fill="#bfd2a3"/>
+      <path d="M3 32h33v47H3zM39 32h33v47H39zM191 17h36v62h-36zM230 17h36v62h-36z" fill="#82a981"/>
+      <path d="M4 54h32v10H4zM40 54h32v10H40zM192 30h34v23h-34zM231 30h34v23h-34z" fill="#e1d9a1"/>
+      <path id="jar" d="M85 79V39q0-7 9-12V14h13v13q9 5 9 12v40z" fill="#c78551"/>
+      <use href="#jar" x="35"/><use href="#jar" x="70"/>
+      <path d="M85 44h31v22H85zM120 44h31v22h-31zM155 44h31v22h-31z" fill="#ffe5b6"/>
+    </pattern>
+    <g id="eye">
+      <path d="M203 147q11-12 30-4" stroke="#633729" stroke-width="4.3" stroke-linecap="round"/>
+      <path d="M205 163q12-14 27 0-13 12-27 0" fill="#fff5e3"/>
+      <ellipse cx="219" cy="162" rx="6.9" ry="7.5" fill="#51342b"/>
+      <circle cx="219" cy="162" r="4.3" fill="#261d21"/>
+      <circle cx="221" cy="159" r="2" fill="#fff9e8"/>
+      <path d="M202 158q3 2 6 1 11-9 24 4-13-8-26 1z" fill="#412220"/>
+    </g>
+  </defs>
+
+  <!-- Shop interior behind the camera preview. -->
+  <path fill="url(#room)" d="M-250 0H750v420H-250z"/>
+  <g filter="url(#soft)">
+    <ellipse cx="324" cy="136" rx="294" ry="220" fill="url(#glow)"/>
+    <path d="M-250 105H750v225H-250z" fill="url(#goods)" opacity=".37"/>
+    <path d="M-250 92H750v12H-250zM-250 321H750v100H-250z" fill="#203932" opacity=".8"/>
+    <path d="M-250 104H750" stroke="#f8dfa5" stroke-width="4" opacity=".6"/>
+    <path d="M13 0v323M151 0v323M361 0v323M490 0v323" stroke="#233d31" stroke-width="12" opacity=".6"/>
+    <g fill="#ffeac1" opacity=".75">
+      <circle cx="146" cy="65" r="7"/><circle cx="326" cy="31" r="5"/>
+      <circle cx="385" cy="154" r="8"/><circle cx="460" cy="72" r="9"/>
+    </g>
+  </g>
+
+  <!-- Back of the bob and the uniform. -->
+  <path d="M174 139c-2-58 37-99 94-83 72 4 53 89 71 131 15 34-1 75-34 83l-116-4c-44-13-48-54-30-83q13-24 15-44" fill="url(#hair)"/>
+  <path d="M100 420l16-95q7-42 51-55l49-15h67l49 15q43 12 51 55l17 95" fill="url(#shirt)"/>
+  <path d="M219 213v31q0 12-16 17l46 58 48-58q-16-5-16-17v-31" fill="url(#skin)"/>
+  <path d="M219 226q29 23 62 1v18c-18 17-44 20-62 15z" fill="#914637" opacity=".34"/>
+  <path d="M219 238q-11 7-22 23l24 49 23-22q-30-19-25-50m62 0q11 7 22 23l-24 49-23-22q30-19 25-50" fill="#fff6dc"/>
+  <path d="M139 420l10-93 13 93m201 0-8-93-13 93" fill="#739384" opacity=".5"/>
+  <path d="M249 319v52" stroke="#94a891" stroke-width="2"/>
+  <path d="M188 263l-7 65m131-65 7 65" stroke="#1b523e" stroke-width="22"/>
+  <path d="M146 420q15-39 21-105 83 11 166 0 4 58 21 105" fill="url(#apron)"/>
+  <path d="M169 323q81 11 162 0" stroke="#78b293" stroke-width="1.5"/>
+  <circle cx="181" cy="315" r="5" fill="#eac388"/><circle cx="319" cy="315" r="5" fill="#eac388"/>
+  <rect x="268" y="340" width="56" height="23" rx="5" fill="#f3edc6"/>
+  <circle cx="279" cy="351.5" r="5" fill="#468160"/>
+  <path d="M290 349h24m-24 6h15" stroke="#46725b" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Face and side-swept fringe. -->
+  <g transform="rotate(-4 250 161)">
+    <path d="M194 162c-24-21-26 29 3 35m109-35c24-21 26 29-3 35" fill="#e99c75"/>
+    <path d="M189 139q0-61 61-61t61 61l-3 37c-3 37-33 66-58 66s-55-29-58-66z" fill="url(#skin)"/>
+    <path d="M190 154q23-7 38-42 23 33 80 38v-40l-78-30-39 37z" fill="#c37150" opacity=".3"/>
+    <ellipse cx="213" cy="186" rx="20" ry="13" fill="url(#blush)"/>
+    <ellipse cx="287" cy="186" rx="20" ry="13" fill="url(#blush)"/>
+    <use href="#eye"/><use href="#eye" transform="translate(500 0) scale(-1 1)"/>
+    <path d="M249 168q-2 10-6 15 1 5 9 4" stroke="#c57a5a" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M228 200q21 6 44 0-9 14-22 14t-22-14" fill="#a34a3c"/>
+    <path d="M231 201q18 5 38 0-18 15-38 0" fill="#fff9ed"/>
+    <path d="M227 199q21 8 46 0" stroke="#8c4238" stroke-linecap="round" stroke-width="1.5"/>
+    <circle cx="186" cy="194" r="4.2" fill="#ffe3a2"/><circle cx="314" cy="194" r="4.2" fill="#ffe3a2"/>
+    <path d="M180 169c-31-79 22-128 67-113 40-12 103 33 69 114l-9-28c-31-2-67-18-80-41q-6 29-36 46l-1 21-6-10z" fill="url(#hair)"/>
+    <path d="M221 75q-32 11-38 56 13-38 38-56m12 6q35 50 77 48-47-10-77-48m10-15q46 9 69 46-14-42-69-46" fill="#c97b50" opacity=".32"/>
+    <path d="M217 85q-3 36-36 56m67-60q23 26 51 31" stroke="#eaa369" stroke-width="2" stroke-linecap="round" opacity=".25"/>
+  </g>
+</svg>

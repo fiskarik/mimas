@@ -93,7 +93,7 @@ async def _open_yandex_channel(stack: AsyncExitStack, url: str, headers: dict,
     urls = (url, url.replace('/' + VOICE_MODEL, '/' + VOICE_FALLBACK_MODEL))
     for attempt, candidate_url in enumerate(urls):
         context = connect(candidate_url, additional_headers=headers, ping_interval=20,
-                          open_timeout=15, max_size=max_size)
+                          open_timeout=15, close_timeout=2, max_size=max_size)
         stream = None
         try:
             stream = await context.__aenter__()
@@ -389,72 +389,41 @@ def register_voice_route(app: FastAPI, database, load, public_view, submit_answe
 
         try:
             async with AsyncExitStack() as upstream_stack:
-                stt = await _open_yandex_channel(
-                    upstream_stack, upstream_url, headers,
-                    transcribe=True, max_size=2 * 1024 * 1024)
+                # Realtime can concatenate all committed audio on a connection,
+                # even after conversation.item.delete. Give each held answer its
+                # own channel. Keep the question audio and browser sockets alive.
+                stt_stack = await upstream_stack.enter_async_context(AsyncExitStack())
+
+                async def open_stt():
+                    return await _open_yandex_channel(
+                        stt_stack, upstream_url, headers,
+                        transcribe=True, max_size=2 * 1024 * 1024)
+
+                stt = await open_stt()
                 tts = await _open_yandex_channel(
                     upstream_stack, upstream_url, headers,
                     transcribe=False, max_size=12 * 1024 * 1024)
                 connected = True
-                stt_send_lock = asyncio.Lock()
                 tts_send_lock = asyncio.Lock()
                 current_question = state.questions[-1]
                 speaking = False
                 listening = False
                 awaiting_playback = False
-                seen_items: set[str] = set()
-                stt_context_items: set[str] = set()
-                deleted_stt_items: set[str] = set()
-                stt_maintenance_events: set[str] = set()
-                utterance_questions: dict[str, str] = {}
                 spoken_question: str | None = None
-                stt_events: asyncio.Queue[dict] = asyncio.Queue()
-                finish_requested_at = 0.0
+                answer_ready = asyncio.Event()
                 answer_held = False
                 answer_audio_bytes = 0
-                # The held answer is kept so SpeechKit can recognize it if realtime fails.
                 answer_audio = bytearray()
-                pending_item_id: str | None = None
-                flush_generation = 0
-                flush_task: asyncio.Task | None = None
-
-                def cancel_answer_flush():
-                    nonlocal flush_generation, flush_task
-                    flush_generation += 1
-                    if flush_task is not None:
-                        flush_task.cancel()
-                        flush_task = None
-
-                def schedule_answer_flush():
-                    nonlocal flush_task
-                    cancel_answer_flush()
-                    if not listening or not finish_requested_at:
-                        return
-                    generation = flush_generation
-                    delay = max(0, finish_requested_at
-                                + _transcription_timeout_seconds(answer_audio_bytes)
-                                - time.monotonic())
-
-                    async def enqueue_timeout():
-                        await asyncio.sleep(delay)
-                        await stt_events.put({'type': '_transcription_timeout',
-                                              'generation': generation})
-
-                    flush_task = asyncio.create_task(enqueue_timeout())
 
                 async def stt_send(payload: dict):
-                    async with stt_send_lock:
-                        await stt.send(json.dumps(payload, ensure_ascii=False))
-
-                async def retire_stt_item(item_id: str):
-                    if item_id in deleted_stt_items:
+                    nonlocal stt
+                    if stt is None:
                         return
-                    deleted_stt_items.add(item_id)
-                    stt_context_items.discard(item_id)
-                    event_id = 'mimas-delete-' + uuid4().hex
-                    stt_maintenance_events.add(event_id)
-                    await stt_send({'type': 'conversation.item.delete',
-                                    'event_id': event_id, 'item_id': item_id})
+                    try:
+                        await stt.send(json.dumps(payload, ensure_ascii=False))
+                    except (ConnectionClosed, OSError):
+                        # Keep buffering the current answer for SpeechKit.
+                        stt = None
 
                 async def tts_send(payload: dict):
                     async with tts_send_lock:
@@ -462,17 +431,10 @@ def register_voice_route(app: FastAPI, database, load, public_view, submit_answe
 
                 async def speak(question):
                     nonlocal current_question, speaking, listening, spoken_question, awaiting_playback
-                    nonlocal finish_requested_at, answer_held, answer_audio_bytes, pending_item_id
-                    # A committed answer stays on the provider socket. It must
-                    # not bias recognition of the candidate's next answer.
-                    for item_id in tuple(stt_context_items):
-                        await retire_stt_item(item_id)
-                    cancel_answer_flush()
-                    finish_requested_at = 0.0
+                    nonlocal answer_held, answer_audio_bytes
                     answer_held = False
                     answer_audio_bytes = 0
                     answer_audio.clear()
-                    pending_item_id = None
                     current_question = question
                     speaking = True
                     listening = False
@@ -487,7 +449,7 @@ def register_voice_route(app: FastAPI, database, load, public_view, submit_answe
                 await speak(current_question)
 
                 async def receive_client():
-                    nonlocal speaking, listening, awaiting_playback, finish_requested_at
+                    nonlocal speaking, listening, awaiting_playback, stt
                     nonlocal answer_held, answer_audio_bytes
                     while True:
                         try:
@@ -510,31 +472,30 @@ def register_voice_route(app: FastAPI, database, load, public_view, submit_answe
                                 await send({'type': 'speech_stopped'})
                             continue
                         if kind == 'start_answer':
-                            if listening and not answer_held and not finish_requested_at:
+                            if listening and not answer_held:
                                 answer_held = True
                                 answer_audio_bytes = 0
                                 answer_audio.clear()
+                                if stt is None:
+                                    try:
+                                        stt = await open_stt()
+                                    except VoiceProtocolError:
+                                        LOGGER.warning('Realtime STT unavailable, using SpeechKit')
                             continue
                         if kind == 'finish_answer':
-                            if listening and answer_held and not finish_requested_at:
+                            if listening and answer_held:
                                 answer_held = False
                                 if not answer_audio_bytes:
                                     await send({'type': 'answer_retry', 'message':
                                                 'Не услышал ответ. Удерживайте кнопку и повторите.'})
                                     continue
-                                finish_requested_at = time.monotonic()
-                                # One manual commit covers the entire held answer,
-                                # including pauses. No VAD timer can cut it short.
-                                await stt_send({'type': 'input_audio_buffer.commit'})
-                                # Yandex starts transcription only after an explicit response.
-                                # This response stays on the STT socket and is never played.
-                                await stt_send({'type': 'response.create'})
-                                schedule_answer_flush()
+                                listening = False
+                                answer_ready.set()
                             continue
                         if kind != 'audio':
                             raise VoiceProtocolError('Неизвестное сообщение голосового интервью.')
                         raw = _audio_bytes(event.get('audio'))
-                        if not listening or not answer_held or finish_requested_at:
+                        if not listening or not answer_held:
                             continue
                         await spend.audio('input', len(raw))
                         await stt_send({'type': 'input_audio_buffer.append',
@@ -542,37 +503,42 @@ def register_voice_route(app: FastAPI, database, load, public_view, submit_answe
                         answer_audio_bytes += len(raw)
                         answer_audio.extend(raw[:max(0, MAX_FALLBACK_AUDIO_BYTES - len(answer_audio))])
 
-                async def pump_stt():
-                    async for packet in stt:
-                        event = json.loads(packet)
+                async def recognize_answer() -> str | None:
+                    # No VAD timer can commit a pause. Only release requests a
+                    # transcript. Yandex requires response.create after commit.
+                    await stt_send({'type': 'input_audio_buffer.commit'})
+                    await stt_send({'type': 'response.create'})
+                    pending_id = None
+                    cancel_id = 'aitne-cancel-' + uuid4().hex
+                    while stt is not None:
+                        event = json.loads(await stt.recv())
                         kind = event.get('type')
-                        item = event.get('item') or {}
-                        item_id = item.get('id') if isinstance(item, dict) else None
                         if kind == 'input_audio_buffer.committed':
+                            # Yandex may give the ID only with the transcript.
+                            pending_id = event.get('item_id') or ''
+                        elif kind == 'response.created':
+                            payload = {'type': 'response.cancel', 'event_id': cancel_id}
+                            response_id = (event.get('response') or {}).get('id')
+                            if isinstance(response_id, str):
+                                payload['response_id'] = response_id
+                            await stt_send(payload)
+                        elif kind == 'response.done':
+                            await spend.usage(event.get('response') or {})
+                        elif kind in ('conversation.item.input_audio_transcription.completed',
+                                      'conversation.item.input_audio_transcription.failed'):
                             item_id = event.get('item_id')
-                            if isinstance(item_id, str):
-                                if listening:
-                                    stt_context_items.add(item_id)
-                                else:
-                                    await retire_stt_item(item_id)
-                        elif kind in ('conversation.item.created', 'conversation.item.added',
-                                      'conversation.item.done', 'response.output_item.added'):
-                            if isinstance(item_id, str) and item_id not in deleted_stt_items:
-                                stt_context_items.add(item_id)
-                                if not listening and (kind == 'conversation.item.done'
-                                                      or item.get('status') == 'completed'
-                                                      or item.get('role') == 'user'):
-                                    await retire_stt_item(item_id)
-                        elif kind == 'response.done' and not listening:
-                            for old_item_id in tuple(stt_context_items):
-                                await retire_stt_item(old_item_id)
-                        await stt_events.put(event)
-                    raise VoiceProtocolError('Соединение с распознаванием речи прервалось.')
-
-                async def recover_transcript() -> str:
-                    # Realtime recognition failed, stalled or cut the answer short: SpeechKit
-                    # recognizes the same held audio, so the candidate need not repeat it.
-                    return await _speechkit_transcript(database, bytes(answer_audio)) if answer_audio else ''
+                            if not isinstance(item_id, str) or pending_id not in ('', item_id):
+                                continue
+                            if kind.endswith('.failed'):
+                                return None
+                            return (event.get('transcript') or '').strip()
+                        elif kind == 'error':
+                            error = event.get('error')
+                            if isinstance(error, dict) and error.get('event_id') == cancel_id:
+                                continue
+                            LOGGER.warning('Yandex voice stt error: code=%s', _provider_error_code(event))
+                            return None
+                    return None
 
                 async def deliver(transcript: str):
                     nonlocal listening
@@ -598,105 +564,31 @@ def register_voice_route(app: FastAPI, database, load, public_view, submit_answe
                         await send({'type': 'speech_stopped'})
 
                 async def receive_stt():
-                    nonlocal listening, finish_requested_at, answer_audio_bytes, pending_item_id
+                    nonlocal stt, listening
                     while True:
-                        event = await stt_events.get()
-                        kind = event.get('type')
-                        if kind == 'input_audio_buffer.committed':
-                            item_id = event.get('item_id')
-                            if listening and finish_requested_at and pending_item_id is None:
-                                # Yandex can acknowledge a commit with item_id=null,
-                                # then send the real ID on the transcription event.
-                                pending_item_id = item_id if isinstance(item_id, str) else ''
-                                if isinstance(item_id, str):
-                                    utterance_questions[item_id] = current_question.id
-                            elif isinstance(item_id, str):
-                                await retire_stt_item(item_id)
-                        elif kind == 'response.created':
-                            # The transcription socket never supplies questions
-                            # or assessments, even if a response is generated.
-                            event_id = 'mimas-cancel-' + uuid4().hex
-                            stt_maintenance_events.add(event_id)
-                            response_id = (event.get('response') or {}).get('id')
-                            payload = {'type': 'response.cancel', 'event_id': event_id}
-                            if isinstance(response_id, str):
-                                payload['response_id'] = response_id
-                            await stt_send(payload)
-                        elif kind == 'response.done':
-                            await spend.usage(event.get('response') or {})
-                        elif kind == 'conversation.item.input_audio_transcription.completed':
-                            item_id = event.get('item_id')
-                            if not isinstance(item_id, str) or item_id in seen_items:
-                                continue
-                            seen_items.add(item_id)
-                            question_id = utterance_questions.pop(
-                                item_id, current_question.id if pending_item_id == '' else None)
-                            if (question_id != current_question.id
-                                    or pending_item_id not in (item_id, '')
-                                    or not listening or not finish_requested_at
-                                    or item_id in deleted_stt_items):
-                                continue
-                            pending_item_id = None
-                            cancel_answer_flush()
-                            transcript = (event.get('transcript') or '').strip()
-                            # The provider can acknowledge a commit with item_id=null.
-                            # Retire the ID from the transcript itself so the previous
-                            # answer cannot leak into recognition of the next turn.
-                            await retire_stt_item(item_id)
-                            if _looks_cut_short(transcript, answer_audio_bytes):
-                                recovered = await recover_transcript()
-                                if len(recovered.split()) > len(transcript.split()):
-                                    transcript = recovered
-                            if not transcript:
-                                finish_requested_at = 0.0
-                                answer_audio_bytes = 0
-                                await send({'type': 'answer_retry', 'message':
-                                            'Речь не удалось распознать. Удерживайте кнопку и повторите.'})
-                                continue
-                            await deliver(transcript)
-                        elif kind == 'conversation.item.input_audio_transcription.failed':
-                            item_id = event.get('item_id')
-                            if isinstance(item_id, str) and pending_item_id in (item_id, ''):
-                                seen_items.add(item_id)
-                                pending_item_id = None
-                                cancel_answer_flush()
-                                await retire_stt_item(item_id)
-                                transcript = await recover_transcript()
-                                if not transcript:
-                                    raise VoiceProtocolError('Распознавание не удалось. Подключитесь заново и повторите ответ.')
-                                await deliver(transcript)
-                        elif kind == '_transcription_timeout':
-                            if (event.get('generation') == flush_generation and listening
-                                    and finish_requested_at):
-                                if pending_item_id:
-                                    seen_items.add(pending_item_id)
-                                    await retire_stt_item(pending_item_id)
-                                pending_item_id = None
-                                transcript = await recover_transcript()
-                                if not transcript:
-                                    raise VoiceProtocolError('Распознавание задержалось. Подключитесь заново и повторите ответ.')
-                                await deliver(transcript)
-                        elif kind == 'error':
-                            error = event.get('error') or {}
-                            origin = error.get('event_id') if isinstance(error, dict) else None
-                            if isinstance(origin, str) and origin in stt_maintenance_events:
-                                stt_maintenance_events.discard(origin)
-                                LOGGER.info('Yandex ignored nonessential STT maintenance: code=%s',
-                                            _provider_error_code(event))
-                                continue
-                            LOGGER.warning('Yandex voice stt error: code=%s',
-                                           _provider_error_code(event))
-                            if listening and finish_requested_at:
-                                # The answer is already held here: recognize it without realtime.
-                                if pending_item_id:
-                                    seen_items.add(pending_item_id)
-                                pending_item_id = None
-                                cancel_answer_flush()
-                                transcript = await recover_transcript()
-                                if transcript:
-                                    await deliver(transcript)
-                                    continue
-                            raise VoiceProtocolError('Распознавание речи временно недоступно.')
+                        await answer_ready.wait()
+                        answer_ready.clear()
+                        try:
+                            transcript = await asyncio.wait_for(
+                                recognize_answer(), timeout=_transcription_timeout_seconds(answer_audio_bytes))
+                        except (TimeoutError, ConnectionClosed, OSError, StopAsyncIteration):
+                            transcript = None
+                        finally:
+                            stt = None
+                            await stt_stack.aclose()
+                        if (_looks_cut_short(transcript or '', answer_audio_bytes)
+                                and len(answer_audio) == answer_audio_bytes):
+                            recovered = await _speechkit_transcript(database, bytes(answer_audio))
+                            if len(recovered.split()) > len((transcript or '').split()):
+                                transcript = recovered
+                        if transcript is None:
+                            raise VoiceProtocolError('Распознавание не удалось. Подключитесь заново и повторите ответ.')
+                        if not transcript:
+                            listening = True
+                            await send({'type': 'answer_retry', 'message':
+                                        'Речь не удалось распознать. Удерживайте кнопку и повторите.'})
+                            continue
+                        await deliver(transcript)
 
                 async def receive_tts():
                     nonlocal speaking, listening, spoken_question, awaiting_playback
@@ -743,7 +635,6 @@ def register_voice_route(app: FastAPI, database, load, public_view, submit_answe
 
                 tasks = [
                     asyncio.create_task(receive_client()),
-                    asyncio.create_task(pump_stt()),
                     asyncio.create_task(receive_stt()),
                     asyncio.create_task(receive_tts()),
                     asyncio.create_task(expire_at_deadline()),
@@ -753,7 +644,6 @@ def register_voice_route(app: FastAPI, database, load, public_view, submit_answe
                     for task in finished:
                         task.result()
                 finally:
-                    cancel_answer_flush()
                     for task in tasks:
                         if not task.done():
                             task.cancel()

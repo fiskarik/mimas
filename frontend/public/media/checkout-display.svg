@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="121" height="142" viewBox="-1 -1 121 142" fill="none">
+  <!-- Checkout display attached to its stand. -->
+  <g>
+    <path d="M45 77h22l8 65H36z" fill="#5b7764"/>
+    <rect width="119" height="86" rx="12" fill="#102820" stroke="#88ac8d" stroke-width="2"/>
+    <rect x="8" y="8" width="103" height="68" rx="7" fill="#234337"/>
+    <path d="M20 24h48m-48 12h33m-33 19h76" stroke="#89af8b" stroke-width="4" stroke-linecap="round"/>
+    <path d="M81 32l5 5 10-12" stroke="#def5b3" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

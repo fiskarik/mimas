@@ -138,7 +138,7 @@ export function CandidateHub({onLogout}:{onLogout:()=>void}){
     let camera:MediaStream|null=null;
     try{
       if(!finished)camera=await openDevices();
-      const response=await fetch('/api/ai/general-sessions',{method:'POST',headers:{'X-Candidate-Token':token,'Content-Type':'application/json'},body:JSON.stringify({profession_id:profession.id,consent:true,share_with_companies:finished?Boolean(generalAssessment?.share_with_companies):generalShareConsent}),cache:'no-store'});
+      const response=await fetch('/api/ai/general-sessions',{method:'POST',headers:{'X-Candidate-Token':token,'Content-Type':'application/json'},body:JSON.stringify({profession_id:profession.id,consent:true,share_with_companies:generalAssessment?Boolean(generalAssessment?.share_with_companies):generalShareConsent}),cache:'no-store'});
       const body=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(typeof body.detail==='string'?body.detail:'Не удалось открыть общее интервью.');
       setStream(camera);setActiveGeneral(profession);setActiveJob(null);setAccess(body as Access);
@@ -217,14 +217,14 @@ export function CandidateHub({onLogout}:{onLogout:()=>void}){
               {selectedProfession&&(generalDone
                 ?<button className="secondary" disabled={busy} onClick={()=>void openGeneralInterview(selectedProfession,true)}>Открыть общий отчёт <ArrowRight size={16}/></button>
                 :<button className="primary" disabled={busy} onClick={()=>{setConsentProfession(selectedProfession);setConsentJob(null);setGeneralRecordingConsent(false);setGeneralShareConsent(false);}}>{generalAssessment?'Продолжить общее интервью':'Начать общее интервью'} <ArrowRight size={16}/></button>)}
-              {selectedProfession&&generalAssessment&&<label className="market-consent"><input type="checkbox" disabled={busy} checked={Boolean(generalAssessment.share_with_companies)} onChange={event=>void changeGeneralSharing(selectedProfession.id,event.target.checked)}/> Показывать мой предварительный рейтинг одобренным компаниям</label>}
+              {selectedProfession&&generalAssessment&&<label className="market-consent"><input type="checkbox" disabled={busy} checked={Boolean(generalAssessment.share_with_companies)} onChange={event=>void changeGeneralSharing(selectedProfession.id,event.target.checked)}/> Показывать мой предварительный рейтинг и краткий отчёт одобренным компаниям</label>}
             </div>
           </div>
           {consentProfession&&<div className="card market-assessment market-general-consent" aria-labelledby="general-consent-title">
             <span className="eyebrow">ПЕРЕД ОБЩИМ ИНТЕРВЬЮ</span><h2 id="general-consent-title">{consentProfession.name}</h2>
             <p className="muted">Для разговора нужен микрофон. Камера не обязательна: если её нет, интервью пройдёт без видео. Aitne сохранит ответы, а оценка будет предварительной. Подробное согласие на проверку событий браузера появится перед первым вопросом; расширение Chrome/Edge необязательно.</p>
             <label className="market-consent"><input type="checkbox" checked={generalRecordingConsent} onChange={event=>setGeneralRecordingConsent(event.target.checked)}/> Я согласен(на) на запись общего интервью и обработку моих ответов.</label>
-            <label className="market-consent"><input type="checkbox" checked={generalShareConsent} onChange={event=>setGeneralShareConsent(event.target.checked)}/> Я разрешаю показывать мой общий рейтинг и краткий отчёт одобренным компаниям. Это необязательно, настройку можно изменить позже. Видео доступно только мне.</label>
+            {!generalAssessment&&<label className="market-consent"><input type="checkbox" checked={generalShareConsent} onChange={event=>setGeneralShareConsent(event.target.checked)}/> Я разрешаю показывать мой общий рейтинг и краткий отчёт одобренным компаниям. Это необязательно, настройку можно изменить позже. Видео доступно только мне.</label>}
             <div className="button-row"><button className="primary" disabled={busy||!generalRecordingConsent} onClick={()=>void openGeneralInterview(consentProfession)}>{busy?<Loader2 size={17} className="spin"/>:<Mic size={17}/>} Проверить устройства и продолжить</button><button className="secondary" disabled={busy} onClick={()=>setConsentProfession(null)}>Отмена</button></div>
           </div>}
         </section>

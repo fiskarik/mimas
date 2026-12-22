@@ -45,27 +45,6 @@ function useShowcaseSequence() {
   return {ref, phase, elapsed, motion, manual: selected !== null, playing: visible && foreground && motion && !hovered && !focused, select, setHovered, setFocused};
 }
 
-function RetailPortrait() {
-  return <svg className="lp-portrait-art" viewBox="0 0 500 420" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
-    <defs><linearGradient id="lp-room" x1="0" y1="0" x2="500" y2="420" gradientUnits="userSpaceOnUse"><stop stopColor="#40594c"/><stop offset="1" stopColor="#13281f"/></linearGradient><linearGradient id="lp-shirt" x1="230" y1="225" x2="350" y2="420" gradientUnits="userSpaceOnUse"><stop stopColor="#b7c8a4"/><stop offset="1" stopColor="#71896c"/></linearGradient></defs>
-    <path fill="url(#lp-room)" d="M0 0h500v420H0z"/>
-    <g opacity=".2" stroke="#d3e7ca" strokeWidth="3"><path d="M28 99h444M28 174h444M28 249h444"/><path d="M49 54h37v43H49zM99 67h55v30H99zM362 43h42v54h-42zM416 64h33v33h-33zM34 128h62v44H34zM110 137h33v35h-33zM366 122h63v50h-63zM442 140h30v32h-30z"/></g>
-    <ellipse cx="254" cy="426" rx="165" ry="60" fill="#0b1712" opacity=".3"/>
-    <path d="M133 420v-81c0-65 44-104 117-104s117 39 117 104v81" fill="url(#lp-shirt)"/>
-    <path d="M215 220v34c0 25 70 25 70 0v-34" fill="#bd9d7d"/>
-    <ellipse cx="250" cy="161" rx="65" ry="83" fill="#d4b593"/>
-    <path d="M183 163c-11-59 8-106 67-106 63 0 84 43 65 111l-11-42c-35 1-65-13-81-31-8 23-21 35-35 39l-5 29Z" fill="#24352b"/>
-    <path d="M198 155c-6 45 2 73 30 93-39-7-62-41-47-91l17-2Z" fill="#24352b"/>
-    <path d="M230 176h1m38 0h1" stroke="#4e4d3e" strokeWidth="5" strokeLinecap="round"/>
-    <path d="M238 208c8 5 16 5 24 0" stroke="#936c55" strokeWidth="3" strokeLinecap="round"/>
-    <path d="m210 265 40 27 40-27 22 155H189l21-155Z" fill="#2b4937"/>
-    <path d="M250 292v128" stroke="#c7d8ae" strokeWidth="2" opacity=".4"/>
-    <rect x="278" y="307" width="49" height="23" rx="4" fill="#d4e6be"/><path d="M286 319h26" stroke="#3c5d43" strokeWidth="3"/>
-    <rect x="340" y="303" width="115" height="71" rx="10" fill="#13251d" stroke="#718d72"/><path d="m392 374-9 36h31l-9-36" fill="#182e23"/>
-    <path d="M364 325h49m-49 14h30" stroke="#b8d7ac" strokeWidth="4" strokeLinecap="round" opacity=".6"/>
-  </svg>;
-}
-
 export function LandingInterviewPreview() {
   const sequence = useShowcaseSequence();
   const stage = phases[sequence.phase];
@@ -80,7 +59,7 @@ export function LandingInterviewPreview() {
       <div className="lp-console-toolbar"><span className="lp-console-brand"><BrandLogo tone="light" width={77}/><span>ИНТЕРВЬЮ</span></span><span className="lp-example-badge">Вымышленный пример</span></div>
       <div className="lp-console-status"><span className={'lp-status-icon'+(sequence.phase===2?' lp-spin':'')}><StatusIcon size={20}/></span><div><strong>{stage.title}</strong><span>{stage.detail}</span></div><span className="lp-status-step">0{sequence.phase+1} / 04</span></div>
       <div className="lp-dialog-grid">
-        <div className="lp-portrait"><RetailPortrait/><div className="lp-portrait-top"><span>ПРОДАВЕЦ-КАССИР</span><strong>Анна</strong></div><span className="lp-camera-badge"><Video size={13}/> Образец интерфейса</span><div className="lp-portrait-bottom"><div className={'lp-wave'+(sequence.phase===1?' is-speaking':'')} aria-hidden="true">{Array.from({length:25},(_,i)=><i key={i} style={{height:10+Math.abs(Math.sin(i*1.7))*23+'px',animationDelay:i*.07+'s'}}/>)}</div><span>{sequence.phase===1?'Кандидат отвечает':complete?'Ответ сохранён':'Голосовое интервью'}</span><Headphones size={17}/></div></div>
+        <div className="lp-portrait"><div className="lp-portrait-top"><span>ПРОДАВЕЦ-КАССИР</span><strong>Анна</strong></div><span className="lp-camera-badge"><Video size={13}/> Образец интерфейса</span><div className="lp-portrait-bottom"><div className={'lp-wave'+(sequence.phase===1?' is-speaking':'')} aria-hidden="true">{Array.from({length:25},(_,i)=><i key={i} style={{height:10+Math.abs(Math.sin(i*1.7))*23+'px',animationDelay:i*.07+'s'}}/>)}</div><span>{sequence.phase===1?'Кандидат отвечает':complete?'Ответ сохранён':'Голосовое интервью'}</span><Headphones size={17}/></div></div>
         <div className="lp-transcript"><div className="lp-panel-label"><MessageCircle size={15}/> СТЕНОГРАММА <span>RU</span></div><article className="lp-transcript-question"><span>AITNE</span><p>{question}</p></article><article className={'lp-transcript-answer'+(sequence.phase===0?' is-waiting':'')}><span>АННА</span><p aria-live="off">{sequence.phase===0?'Сейчас прозвучит ответ кандидата…':words.slice(0,count).join(' ')}{sequence.phase===1&&<i className="lp-text-caret" aria-hidden="true"/>}</p></article><div className="lp-transcript-foot"><ShieldCheck size={14}/> Слова кандидата сохраняются в отчёте</div></div>
       </div>
       <div className="lp-result-strip"><span className="lp-result-heading"><ClipboardCheck size={17}/>{complete?'Основания оценки':'Разбор ответа'}</span><div className={complete?'lp-result-copy is-ready':'lp-result-copy'}><strong>{complete?'Работа с покупателем · подход описан':'От ответа — к разбору навыков'}</strong><p>{complete?'Проверяет ценник, привлекает ответственного и объясняет покупателю свои действия.':'Aitne сопоставляет объяснение с критериями и отмечает, что стоит уточнить.'}</p></div><span className={'lp-result-check'+(complete?' is-ready':'')}><Check size={20}/></span></div>

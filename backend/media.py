@@ -1,14 +1,16 @@
 """Private multipart video uploads for vacancy assessments.
 
-The browser uploads WebM parts directly to S3; Render never keeps the video on disk.
+WebM parts use a bounded in-memory relay or direct S3 when CORS is configured. Render never keeps the video on disk.
 """
 import hashlib
+from io import BytesIO
 import os
 import secrets
 import time
 from uuid import uuid4
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import Float, ForeignKey, Integer, Text, select
 from sqlalchemy.orm import Mapped, mapped_column
@@ -18,6 +20,7 @@ from backend.database import Base, Database
 
 PART_SIZE = 5 * 1024 * 1024
 MAX_PARTS = 200
+MAX_RELAY_BYTES = 2 * PART_SIZE  # Allow the final MediaRecorder chunk to cross the threshold.
 
 
 class VideoRecording(Base):
@@ -90,6 +93,10 @@ def _company_session(database: Database, iid: str, key: str | None, authorize_co
 
 
 def register_video_routes(app: FastAPI, database: Database, authorize_company):
+    def upload_info(row: VideoRecording):
+        return {'upload_id': row.upload_id, 'part_size': PART_SIZE, 'status': row.status,
+                'direct_upload': os.getenv('MIMAS_S3_DIRECT_UPLOAD') == '1'}
+
     @app.post('/api/ai/sessions/{iid}/recording/init')
     def init_recording(iid: str, x_interview_token: str | None = Header(None)):
         _candidate_session(database, iid, x_interview_token)
@@ -97,7 +104,7 @@ def register_video_routes(app: FastAPI, database: Database, authorize_company):
             existing = db.get(VideoRecording, iid)
         if existing:
             if existing.status != 'uploading' or time.time() - existing.created < 20 * 3600:
-                return {'upload_id': existing.upload_id, 'part_size': PART_SIZE, 'status': existing.status}
+                return upload_info(existing)
             # Bucket lifecycle aborts incomplete uploads after a day. Rotate
             # the upload before that deadline; the browser re-uploads its
             # locally saved parts when the upload_id changes.
@@ -105,8 +112,7 @@ def register_video_routes(app: FastAPI, database: Database, authorize_company):
                 current = db.scalar(select(VideoRecording).where(
                     VideoRecording.session_id == iid).with_for_update())
                 if current.status != 'uploading' or time.time() - current.created < 20 * 3600:
-                    return {'upload_id': current.upload_id, 'part_size': PART_SIZE,
-                            'status': current.status}
+                    return upload_info(current)
                 key = f'recordings/{iid}/{uuid4().hex}.webm'
                 try:
                     started = _client().create_multipart_upload(
@@ -117,8 +123,7 @@ def register_video_routes(app: FastAPI, database: Database, authorize_company):
                 current.upload_id = started['UploadId']
                 current.created = time.time()
                 current.part_count = 0
-                return {'upload_id': current.upload_id, 'part_size': PART_SIZE,
-                        'status': 'uploading', 'restarted': True}
+                return {**upload_info(current), 'restarted': True}
         client = _client()
         key = f'recordings/{iid}/{uuid4().hex}.webm'
         try:
@@ -131,12 +136,11 @@ def register_video_routes(app: FastAPI, database: Database, authorize_company):
             if db.get(VideoRecording, iid):
                 # Another request won the race; bucket lifecycle cleans this orphan upload.
                 existing = db.get(VideoRecording, iid)
-                return {'upload_id': existing.upload_id, 'part_size': PART_SIZE, 'status': existing.status}
+                return upload_info(existing)
             db.add(row)
-        return {'upload_id': row.upload_id, 'part_size': PART_SIZE, 'status': row.status}
+        return upload_info(row)
 
-    @app.post('/api/ai/sessions/{iid}/recording/parts/{part_number}/url')
-    def part_url(iid: str, part_number: int, x_interview_token: str | None = Header(None)):
+    def upload_target(iid: str, part_number: int, x_interview_token: str | None = Header(None)):
         _candidate_session(database, iid, x_interview_token)
         if not 1 <= part_number <= MAX_PARTS:
             raise HTTPException(422, 'Недопустимый номер части видео')
@@ -144,11 +148,36 @@ def register_video_routes(app: FastAPI, database: Database, authorize_company):
             recording = db.get(VideoRecording, iid)
         if not recording or recording.status != 'uploading':
             raise HTTPException(409, 'Загрузка видео не начата или завершена')
+        return {'Bucket': _bucket(), 'Key': recording.object_key,
+                'UploadId': recording.upload_id, 'PartNumber': part_number}
+
+    @app.put('/api/ai/sessions/{iid}/recording/parts/{part_number}')
+    async def relay_part(request: Request, target: dict = Depends(upload_target)):
+        # Authenticate and derive the bucket, key and multipart ID server-side.
+        # Limit the actual stream too, including requests without Content-Length.
+        size = request.headers.get('content-length')
+        if size and int(size) > MAX_RELAY_BYTES:
+            raise HTTPException(413, 'Слишком большая часть видео')
+        with BytesIO() as data:
+            async for chunk in request.stream():
+                if data.tell() + len(chunk) > MAX_RELAY_BYTES:
+                    raise HTTPException(413, 'Слишком большая часть видео')
+                data.write(chunk)
+            if not data.tell():
+                raise HTTPException(422, 'Пустая часть видео')
+            data.seek(0)
+            try:
+                result = await run_in_threadpool(lambda: _client().upload_part(**target, Body=data))
+                return {'etag': result['ETag']}
+            except Exception:
+                raise HTTPException(503, 'Не удалось сохранить часть видео') from None
+
+    @app.post('/api/ai/sessions/{iid}/recording/parts/{part_number}/url')
+    def part_url(target: dict = Depends(upload_target)):
         try:
             url = _client().generate_presigned_url(
                 'upload_part',
-                Params={'Bucket': _bucket(), 'Key': recording.object_key,
-                        'UploadId': recording.upload_id, 'PartNumber': part_number},
+                Params=target,
                 ExpiresIn=900,
             )
         except Exception:

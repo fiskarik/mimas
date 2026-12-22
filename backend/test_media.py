@@ -44,6 +44,7 @@ class MemoryDatabase:
 class FakeS3:
     def __init__(self):
         self.create_calls = []
+        self.parts = []
         self.complete_calls = []
         self.presigned_calls = []
         self.head_calls = []
@@ -58,6 +59,10 @@ class FakeS3:
     def generate_presigned_url(self, operation, *, Params, ExpiresIn):
         self.presigned_calls.append((operation, Params, ExpiresIn))
         return f'https://storage.invalid/{operation}/{Params["Key"]}'
+
+    def upload_part(self, *, Body, **kwargs):
+        self.parts.append((kwargs, Body.read()))
+        return {'ETag': '"etag-1"'}
 
     def complete_multipart_upload(self, **kwargs):
         self.complete_calls.append(kwargs)
@@ -116,6 +121,7 @@ def video_api(monkeypatch):
     fake_s3 = FakeS3()
     monkeypatch.setattr(media, '_client', lambda: fake_s3)
     monkeypatch.setenv('MIMAS_S3_BUCKET', 'test-bucket')
+    monkeypatch.delenv('MIMAS_S3_DIRECT_UPLOAD', raising=False)
     app = FastAPI()
     media.register_video_routes(
         app, database, lambda key: company_from_key(database, key)
@@ -148,6 +154,7 @@ def test_init_and_presigned_part_url_require_candidate_and_are_idempotent(video_
     assert first.json() == {
         'upload_id': 'upload-1',
         'part_size': media.PART_SIZE,
+        'direct_upload': False,
         'status': 'uploading',
     }
     second = client.post(path('init'), headers=candidate_headers())
@@ -168,6 +175,29 @@ def test_init_and_presigned_part_url_require_candidate_and_are_idempotent(video_
     assert params['UploadId'] == 'upload-1'
     assert params['PartNumber'] == 1
     assert ttl == 900
+
+
+def test_video_relay_is_private_and_bounded(video_api, monkeypatch):
+    client, _, s3 = video_api
+    upload = path('parts/1')
+    headers = candidate_headers()
+    assert client.put(upload, headers=headers, content=b'video').status_code == 409
+    assert client.post(path('init'), headers=headers).status_code == 200
+    assert client.put(upload, headers=company_headers(OWNER_KEY), content=b'video').status_code == 401
+    assert client.put(upload, headers=candidate_headers('wrong'), content=b'video').status_code == 404
+    assert client.put(path('parts/201'), headers=headers, content=b'video').status_code == 422
+    assert client.put(upload, headers=headers, content=b'').status_code == 422
+    monkeypatch.setenv('MIMAS_S3_DIRECT_UPLOAD', '1')
+    assert client.post(path('init'), headers=headers).json()['direct_upload'] is True
+    monkeypatch.setattr(media, 'MAX_RELAY_BYTES', 5)
+    assert client.put(upload, headers=headers, content=b'oversized').status_code == 413
+    assert client.put(upload, headers=headers, content=iter([b'abc', b'def'])).status_code == 413
+    assert not s3.parts
+    assert client.put(upload, headers=headers, content=b'video').json() == {'etag': '"etag-1"'}
+    assert s3.parts == [({'Bucket': 'test-bucket', 'Key': s3.create_calls[0]['Key'],
+                          'UploadId': 'upload-1', 'PartNumber': 1}, b'video')]
+    assert client.post(path('complete'), headers=headers, json={'parts': PARTS}).status_code == 200
+    assert client.put(upload, headers=headers, content=b'video').status_code == 409
 
 
 def test_completion_retry_tenant_isolation_and_duplicate_completion(video_api):

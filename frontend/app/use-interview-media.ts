@@ -6,7 +6,7 @@ import type {Access} from './ai-session';
 type MediaStatus='idle'|'starting'|'recording'|'uploading'|'complete'|'interrupted'|'error';
 type StoredChunk={key:string;sessionId:string;seq:number;blob:Blob};
 type StoredPart={key:string;sessionId:string;partNumber:number;blob:Blob;etag?:string};
-type StoredMeta={sessionId:string;partSize:number;started:boolean;completed:boolean;uploadId:string|null};
+type StoredMeta={sessionId:string;partSize:number;started:boolean;completed:boolean;stopped?:boolean;uploadId:string|null};
 const DB_NAME='mimas-interview-recordings';
 const DB_VERSION=1;
 function openDb():Promise<IDBDatabase>{
@@ -69,7 +69,7 @@ async function parseError(response:Response){
 class RecordingController{
   readonly id:string;
   private token:string;
-  private stream:MediaStream;
+  private stream:MediaStream|undefined;
   private onStatus:(status:MediaStatus)=>void;
   private onError:(text:string)=>void;
   private recorder:MediaRecorder|null=null;
@@ -84,7 +84,8 @@ class RecordingController{
   private finished=false;
   private completed=false;
   private uploadId:string|null=null;
-  constructor(access:Access,stream:MediaStream,onStatus:(status:MediaStatus)=>void,onError:(text:string)=>void){
+  private relay=false;
+  constructor(access:Access,stream:MediaStream|undefined,onStatus:(status:MediaStatus)=>void,onError:(text:string)=>void){
     this.id=access.id;this.token=access.token;this.stream=stream;this.onStatus=onStatus;this.onError=onError;
   }
   private async api(path:string,body?:unknown):Promise<unknown>{
@@ -93,7 +94,8 @@ class RecordingController{
     return response.json();
   }
   private async init():Promise<string>{
-    const result=await this.api('/init') as {upload_id:string|null;part_size:number;status:string};
+    const result=await this.api('/init') as {upload_id:string|null;part_size:number;status:string;direct_upload?:boolean};
+    if(result.direct_upload===false)this.relay=true;
     if(result.part_size>=5*1024*1024)this.partSize=result.part_size;
     const previous=await readOne<StoredMeta>('meta',this.id);
     if(previous?.uploadId&&result.upload_id&&previous.uploadId!==result.upload_id){
@@ -105,7 +107,8 @@ class RecordingController{
     return result.status;
   }
   async start(){
-    this.onStatus('starting');
+    if(!this.stream)throw new Error('Для записи нужна камера.');
+    this.onStatus('starting');this.onError('');
     if(typeof indexedDB==='undefined')throw new Error('Для сохранения записи требуется браузер с IndexedDB.');
     const previous=await readOne<StoredMeta>('meta',this.id);
     const serverStatus=await this.init();
@@ -152,11 +155,25 @@ class RecordingController{
     }).catch(e=>this.onError('Не удалось загрузить видео: '+(e as Error).message+'. Сохранённые части можно отправить повторно.'));
   }
   private async uploadPart(part:StoredPart){
-    const signed=await this.api('/parts/'+part.partNumber+'/url') as {url:string};
-    const response=await fetch(signed.url,{method:'PUT',body:part.blob,headers:{'Content-Type':part.blob.type||'application/octet-stream'}});
-    if(!response.ok)throw new Error('хранилище вернуло '+response.status);
-    const etag=response.headers.get('ETag')||response.headers.get('etag');
-    if(!etag)throw new Error('хранилище не открыло ETag; проверьте CORS бакета');
+    const path='/parts/'+part.partNumber;
+    let etag:string|null=null;
+    if(!this.relay){
+      const signed=await this.api(path+'/url') as {url:string};
+      try{
+        const response=await fetch(signed.url,{method:'PUT',body:part.blob,signal:AbortSignal.timeout(60000)});
+        if(response.ok)etag=response.headers.get('ETag');
+      }catch{/* A blocked preflight or unreachable S3 endpoint can still use the site. */}
+      // Reusing the part number safely replaces a PUT whose ETag was hidden by CORS.
+      if(!etag)this.relay=true;
+    }
+    if(!etag){
+      const response=await fetch('/api/ai/sessions/'+this.id+'/recording'+path,{
+        method:'PUT',headers:{'X-Interview-Token':this.token},body:part.blob,signal:AbortSignal.timeout(90000),
+      });
+      if(!response.ok)throw await parseError(response);
+      etag=(await response.json()).etag;
+      if(!etag)throw new Error('Хранилище не подтвердило загрузку видео.');
+    }
     await writeOne('parts',{...part,etag} satisfies StoredPart);
   }
   private async recoverChunks(){
@@ -175,9 +192,16 @@ class RecordingController{
   }
   async retry():Promise<boolean>{
     if(this.completed){this.onStatus('complete');return true;}
-    if(!this.recorder&&!this.interrupted&&!this.finished){try{await this.start();return true;}catch(e){this.onStatus('error');this.onError((e as Error).message);return false;}}
     this.onStatus('uploading');this.onError('');
     try{
+      if(!this.recorder&&!this.interrupted&&!this.finished){
+        if(this.stream){await this.start();return true;}
+        // Reopening a completed report must never ask for camera permission.
+        const previous=await readOne<StoredMeta>('meta',this.id);
+        if(!previous||previous.completed)throw new Error('Откройте отчёт в том браузере, где записывали интервью.');
+        this.interrupted=!previous.stopped;
+        this.finished=true;
+      }
       const serverStatus=await this.init();
       if(serverStatus==='completed'){this.completed=true;this.onStatus('complete');return true;}
       await this.writeQueue;await this.uploadQueue;
@@ -186,7 +210,7 @@ class RecordingController{
       if(this.interrupted||this.finished)await this.complete(parts);
       else this.onStatus('recording');
       return true;
-    }catch(e){this.onStatus(this.interrupted?'interrupted':'error');this.onError('Видео осталось в этом браузере. Повторите загрузку: '+(e as Error).message);return false;}
+    }catch(e){this.onStatus(this.interrupted?'interrupted':'error');this.onError('Не удалось загрузить видео. '+(e as Error).message);return false;}
   }
   private async complete(parts:StoredPart[]){
     if(!parts.length)throw new Error('Запись пуста. Попробуйте начать интервью заново.');
@@ -206,6 +230,10 @@ class RecordingController{
       await new Promise<void>(resolve=>{recorder.addEventListener('stop',()=>resolve(),{once:true});recorder.stop();});
     }
     this.flushPart(true);
+    if(!this.interrupted){
+      this.writeQueue=this.writeQueue.then(()=>writeOne('meta',{sessionId:this.id,partSize:this.partSize,
+        started:true,completed:false,stopped:true,uploadId:this.uploadId} satisfies StoredMeta));
+    }
     return this.retry();
   }
   stop(){
@@ -225,6 +253,10 @@ export function useInterviewMedia(access?:Access,stream?:MediaStream){
     return ()=>{controller.stop();controllerRef.current=null;};
   },[access?.id,access?.token,stream]);
   const finish=useCallback(async(interrupted=false)=>await controllerRef.current?.finish(interrupted)??false,[]);
-  const retry=useCallback(async()=>await controllerRef.current?.retry()??false,[]);
+  const retry=useCallback(async()=>{
+    if(!access)return false;
+    controllerRef.current??=new RecordingController(access,stream,setStatus,setError);
+    return controllerRef.current.retry();
+  },[access,stream]);
   return {status,error,videoRef,finish,retry,ready:status==='recording'||status==='complete'||status==='interrupted'};
 }
