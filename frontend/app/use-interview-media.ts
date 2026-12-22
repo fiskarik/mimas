@@ -62,6 +62,30 @@ async function deleteOne(store:string,key:string):Promise<void>{
     transaction.onerror=()=>{db.close();reject(transaction.error);};
   });
 }
+// A MediaRecorder timeslice is a hint. A suspended tab can deliver minutes of
+// video at once. Every non-final S3 part must remain at least 5 MiB.
+function splitParts(sessionId:string,first:number,blob:Blob,partSize:number):StoredPart[]{
+  const parts:StoredPart[]=[];
+  for(let offset=0;offset<blob.size;){
+    const end=blob.size-offset>2*partSize?offset+partSize:blob.size;
+    const partNumber=first+parts.length;
+    parts.push({key:sessionId+':part:'+partNumber,sessionId,partNumber,blob:blob.slice(offset,end,blob.type)});
+    offset=end;
+  }
+  return parts;
+}
+async function storeParts(parts:StoredPart[],chunks:StoredChunk[],replaced:StoredPart[]=[]):Promise<void>{
+  const db=await openDb();
+  return new Promise((resolve,reject)=>{
+    // Don't lose or duplicate data on reload halfway through a conversion.
+    const tx=db.transaction(['parts','chunks'],'readwrite');
+    tx.oncomplete=()=>{db.close();resolve();};
+    tx.onabort=()=>{db.close();reject(tx.error);};
+    for(const old of replaced)tx.objectStore('parts').delete(old.key);
+    for(const part of parts)tx.objectStore('parts').put(part);
+    for(const chunk of chunks)tx.objectStore('chunks').delete(chunk.key);
+  });
+}
 async function parseError(response:Response){
   const body=await response.json().catch(()=>({}));
   return new Error(typeof body.detail==='string'?body.detail:'Ошибка загрузки записи ('+response.status+')');
@@ -143,15 +167,13 @@ class RecordingController{
   private flushPart(force:boolean){
     if(!this.chunks.length||(!force&&this.size<this.partSize))return;
     const selected=this.chunks;this.chunks=[];this.size=0;
-    const number=this.nextPart++;
-    const part:StoredPart={key:this.id+':part:'+number,sessionId:this.id,partNumber:number,blob:new Blob(selected.map(c=>c.blob),{type:this.recorder?.mimeType||'video/webm'})};
-    this.writeQueue=this.writeQueue.then(async()=>{
-      await writeOne('parts',part);
-      await Promise.all(selected.map(chunk=>deleteOne('chunks',chunk.key)));
-    });
+    const blob=new Blob(selected.map(c=>c.blob),{type:this.recorder?.mimeType||'video/webm'});
+    const parts=splitParts(this.id,this.nextPart,blob,this.partSize);
+    this.nextPart+=parts.length;
+    this.writeQueue=this.writeQueue.then(()=>storeParts(parts,selected));
     this.uploadQueue=this.uploadQueue.catch(()=>{}).then(async()=>{
       await this.writeQueue;
-      await this.uploadPart(part);
+      for(const part of parts)await this.uploadPart(part);
     }).catch(e=>this.onError('Не удалось загрузить видео: '+(e as Error).message+'. Сохранённые части можно отправить повторно.'));
   }
   private async uploadPart(part:StoredPart){
@@ -178,12 +200,16 @@ class RecordingController{
   }
   private async recoverChunks(){
     const chunks=(await readAll<StoredChunk>('chunks',this.id)).sort((a,b)=>a.seq-b.seq);
-    if(!chunks.length)return;
-    const parts=await readAll<StoredPart>('parts',this.id);
-    const number=Math.max(0,...parts.map(p=>p.partNumber))+1;
-    const part:StoredPart={key:this.id+':part:'+number,sessionId:this.id,partNumber:number,blob:new Blob(chunks.map(c=>c.blob),{type:'video/webm'})};
-    await writeOne('parts',part);
-    await Promise.all(chunks.map(chunk=>deleteOne('chunks',chunk.key)));
+    const parts=(await readAll<StoredPart>('parts',this.id)).sort((a,b)=>a.partNumber-b.partNumber);
+    if(parts.some((part,index)=>part.partNumber!==index+1))throw new Error('В записи отсутствует часть видео.');
+    // Older clients saved oversized parts. Preserve the already uploaded
+    // prefix. Changed part numbers require fresh ETags, even for equal bytes.
+    const start=parts.findIndex(p=>!p.etag&&p.blob.size>2*this.partSize);
+    if(start<0&&!chunks.length)return;
+    const first=start<0?parts.length+1:start+1;
+    const tail=parts.slice(first-1);
+    const blob=new Blob([...tail.map(p=>p.blob),...chunks.map(c=>c.blob)],{type:'video/webm'});
+    await storeParts(splitParts(this.id,first,blob,this.partSize),chunks,tail);
   }
   private async uploadMissing(){
     const parts=(await readAll<StoredPart>('parts',this.id)).sort((a,b)=>a.partNumber-b.partNumber);
