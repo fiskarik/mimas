@@ -23,7 +23,7 @@ export async function market<T>(path:string, options:{method?:string;token?:stri
   if(!response.ok){
     const value=await response.json().catch(()=>null);
     if(response.status>=500 && !value?.detail){
-      throw new MarketError(response.status,'Сервер MIMAS недоступен. Запустите приложение вместе с API и проверьте подключение к базе данных.');
+      throw new MarketError(response.status,'Сервер Aitne недоступен. Запустите приложение вместе с API и проверьте подключение к базе данных.');
     }
     throw new MarketError(response.status,typeof value?.detail==='string'?value.detail:'Ошибка сервера ('+response.status+')');
   }

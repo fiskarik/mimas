@@ -1,7 +1,7 @@
 'use client';
 
 import {useCallback,useEffect,useState} from 'react';
-import {ArrowLeft,ArrowRight,BriefcaseBusiness,Loader2,ShieldCheck,Video} from 'lucide-react';
+import {ArrowLeft,ArrowRight,BriefcaseBusiness,Loader2,ShieldCheck,Mic} from 'lucide-react';
 import AIDemo from './ai-demo';
 import {BrandLogo} from './brand-logo';
 import {CursorDots} from './cursor-dots';
@@ -52,7 +52,7 @@ function demonstratedLevel(level:string|null):string {
 
 function mediaError(error:unknown):Error{
   const name=error instanceof DOMException?error.name:'';
-  if(name==='NotAllowedError'||name==='PermissionDeniedError')return new Error('Разрешите доступ к микрофону в браузере и Windows, затем повторите попытку.');
+  if(name==='NotAllowedError'||name==='PermissionDeniedError')return new Error('Разрешите доступ к микрофону в браузере и настройках устройства, затем повторите попытку.');
   if(name==='NotFoundError'||name==='DevicesNotFoundError')return new Error('Микрофон не найден. Подключите его и повторите попытку.');
   if(name==='NotReadableError'||name==='TrackStartError')return new Error('Микрофон не удалось запустить. Закройте другие приложения, использующие его, и попробуйте снова.');
   return new Error('Не удалось включить микрофон. Проверьте подключение и разрешения браузера.');
@@ -78,7 +78,7 @@ async function openDevices():Promise<MediaStream>{
   return microphone;
 }
 
-export function CandidateHub(){
+export function CandidateHub({onLogout}:{onLogout:()=>void}){
   const [token,setToken]=useState('');
   const [loaded,setLoaded]=useState(false);
   const [me,setMe]=useState<MyProfile|null>(null);
@@ -156,7 +156,7 @@ export function CandidateHub(){
   }
   function logout(){
     stream?.getTracks().forEach(track=>track.stop());localStorage.removeItem('mimas-candidate-token');
-    setToken('');setMe(null);setJobs([]);setAccess(null);setActiveJob(null);setActiveGeneral(null);setProfessions([]);
+    onLogout();
   }
   const selectedProfession=professions.find(item=>item.id===me?.profile.profession_id)||professions.find(item=>item.name.toLocaleLowerCase('ru-RU')===me?.profile.role?.toLocaleLowerCase('ru-RU'))||null;
   const profileProfessionId=me?.profile.profession_id||selectedProfession?.id||null;
@@ -168,9 +168,17 @@ export function CandidateHub(){
   if(access)return <AIDemo linkedAccess={access} interviewKind={activeGeneral?'general':'additional'} linkedOpportunity={activeGeneral?{title:'Общее интервью · '+activeGeneral.name,company_name:'Отчёт по навыкам'}:activeJob?{title:activeJob.title,company_name:activeJob.company_name}:undefined} mediaStream={stream||undefined} onExit={leaveInterview}/>;
   return <div className={`market market--candidate${loaded&&!token?' market--onboarding':''}`}>
     {loaded&&!token&&<CursorDots variant="viewport"/>}
-    <header className="market-header"><a href="/" className="brand-word" aria-label="MIMAS — на главную"><BrandLogo tone="light" width={145} className="market-brand-logo"/></a><nav><a href="/" className="text-link"><ArrowLeft size={16}/> На главную</a><a href="/?view=employer" className="text-link">Для компаний <ArrowRight size={16}/></a></nav></header>
-    <main className="market-main"><section className="market-intro" aria-labelledby="candidate-intro-title"><div className="market-intro-copy"><span className="eyebrow">MIMAS · КАНДИДАТ</span><h1 id="candidate-intro-title">Расскажите, как вы <em>работаете.</em></h1><p>Пройдите одно общее интервью о работе в магазине или на складе, затем выберите вакансию. Компания сможет добавить вопросы по своим рабочим задачам.</p></div><div className="market-intro-art" aria-hidden="true"><span className="market-intro-orbit"><BrandLogo tone="light" width={235} className="market-intro-logo"/></span><span className="market-intro-signal">СЛУШАЮ · ДУМАЮ · ОТВЕЧАЮ</span></div></section>
-    <nav className="market-quicklinks" aria-label="Этапы для кандидата"><a href="#candidate-profile">01 · Профиль</a><a href="#candidate-general">02 · Общее интервью</a><a href="#candidate-opportunities">03 · Вакансии</a><a href={consentJob ? "#candidate-interview" : "#candidate-opportunities"}>04 · Дополнительное</a></nav><div className="market-board">
+    <header className="market-header"><a href="/" className="brand-word" aria-label="Aitne — на главную"><BrandLogo tone="light" width={145} className="market-brand-logo"/></a><nav><a href="/" className="text-link"><ArrowLeft size={16}/> На главную</a><a href="/?view=employer" className="text-link">Для компаний <ArrowRight size={16}/></a></nav></header>
+    <main className="market-main"><section className="market-intro" aria-labelledby="candidate-intro-title"><div className="market-intro-copy"><span className="eyebrow">AITNE · КАНДИДАТ</span><h1 id="candidate-intro-title">Расскажите, как вы <em>работаете.</em></h1><p>Пройдите одно общее интервью о работе в магазине или на складе, затем выберите вакансию. Компания сможет добавить вопросы по своим рабочим задачам.</p></div><div className="market-intro-art" aria-hidden="true"><span className="market-intro-orbit"><BrandLogo tone="light" width={235} className="market-intro-logo"/></span><span className="market-intro-signal">СЛУШАЮ · ДУМАЮ · ОТВЕЧАЮ</span></div></section>
+    {loaded && (!token || me) && <nav className="market-quicklinks" aria-label="Этапы для кандидата">
+      <a href="#candidate-profile">01 · Профиль</a>
+      {me ? <>
+        <a href="#candidate-general">02 · Общее интервью</a>
+        <a href="#candidate-opportunities">03 · Вакансии</a>
+        {consentJob && <a href="#candidate-interview">04 · Дополнительное интервью</a>}
+      </> : <span className="market-steps-hint">Заполните профиль, чтобы перейти к интервью и вакансиям.</span>}
+    </nav>}
+    <div className="market-board">
       {error&&<div role="alert" className="error-box">{error}</div>}
       {!loaded?<p>Загрузка…</p>:!token?<section className="card market-form" id="candidate-profile"><h2>Профиль соискателя</h2><p className="note">Укажите направление работы первым пунктом: продавец-кассир, работник торгового зала, сборщик заказов или работник склада. Затем перечислите свой опыт через запятую. Это сведения анкеты; проверенные навыки появятся в профиле после интервью. Доступ к профилю хранится в этом браузере.</p>
         <form onSubmit={register}><label>Имя или псевдоним<input required minLength={2} maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label>
@@ -181,11 +189,11 @@ export function CandidateHub(){
       </section>:!me?<p>Загружаем профиль…</p>:<>
         <section className={`card market-profile ${styles.profile}`} id="candidate-profile">
           <div><span className="eyebrow">ВАШ ПРОФИЛЬ</span><h2>{me.profile.name}</h2><p className="muted">Указанный в анкете опыт: {me.profile.years_experience} лет</p></div>
-          <button className="secondary" onClick={logout}>Выйти из профиля</button>
+          <button className="secondary" disabled={busy} onClick={logout}>Выйти из профиля</button>
           <div className={styles.report}>
             <div className={styles.reportHeading}><div><span className="eyebrow">ПО РЕЗУЛЬТАТАМ СОБЕСЕДОВАНИЙ</span><h3>Отчёт по навыкам</h3></div><span className="badge">{skillReports.length} интервью</span></div>
             {skillReports.length===0
-              ?<p className={styles.empty}>Пока нет завершённого интервью. После него здесь появятся навыки, по которым MIMAS получил ваши ответы. Если оценка не удалась, это будет видно отдельно.</p>
+              ?<p className={styles.empty}>Пока нет завершённого интервью. После него здесь появятся навыки, по которым вы ответили на вопросы. Если оценка не удалась, это будет видно отдельно.</p>
               :skillReports.map(result=><section className={styles.interview} key={result.id} aria-label={`${result.kind==='general'?'Общее':'Дополнительное'} интервью: ${result.title}`}>
                 <div className={styles.interviewHeading}><span className="eyebrow">{result.kind==='general'?'ОБЩЕЕ ИНТЕРВЬЮ':'ДОПОЛНИТЕЛЬНОЕ ИНТЕРВЬЮ'}</span><h4>{result.title}</h4>{typeof result.overall?.score==='number'&&<span className="badge green">Итоговый балл: {result.overall.score} из {result.overall.max_score}</span>}</div>
                 {result.skills.length===0?<p className={styles.empty}>В отчёте нет навыков с сохранёнными ответами. Подробности доступны в полном отчёте.</p>:<div className={styles.skillGrid}>{result.skills.map(skill=>{
@@ -202,10 +210,10 @@ export function CandidateHub(){
           </div>
         </section>
         <section className="market-section market-general" id="candidate-general">
-          <div className="market-heading"><div><span className="eyebrow">01 / ОБЩЕЕ ИНТЕРВЬЮ</span><h2>Проверьте базовые навыки</h2></div><span className={generalDone?'badge green':'badge'}>{generalDone?'Отчёт готов':generalAssessment?'Интервью начато':'Первый этап'}</span></div>
+          <div className="market-heading"><div><span className="eyebrow">02 / ОБЩЕЕ ИНТЕРВЬЮ</span><h2>Проверьте базовые навыки</h2></div><span className={generalDone?'badge green':'badge'}>{generalDone?'Отчёт готов':generalAssessment?'Интервью начато':'Первый этап'}</span></div>
           <div className="card market-general-card">
             <div><span className="market-general-label">Направление общего интервью</span><strong className="market-general-profession">{me.profile.role}</strong><p className="muted">{selectedProfession?.description||(hasSavedGeneralReport?'Ваше ранее пройденное общее интервью сохранено. Полный отчёт можно открыть в профиле выше.':'Для этого направления пока нет общего интервью. Сейчас доступны продавец-кассир, работник торгового зала, сборщик заказов и работник склада. Укажите нужное направление первым пунктом в новом профиле.')}</p></div>
-            <div><h3>Один разговор — общая основа</h3><p className="muted">MIMAS спросит о типовых рабочих ситуациях и составит отчёт на основе ваших устных ответов. После этого можно пройти дополнительные вопросы по конкретной вакансии. Практические навыки и допуск проверяются отдельно.</p>
+            <div><h3>Один разговор — общая основа</h3><p className="muted">Aitne спросит о типовых рабочих ситуациях и составит отчёт на основе ваших устных ответов. После этого можно пройти дополнительные вопросы по конкретной вакансии. Практические навыки и допуск проверяются отдельно.</p>
               {selectedProfession&&(generalDone
                 ?<button className="secondary" disabled={busy} onClick={()=>void openGeneralInterview(selectedProfession,true)}>Открыть общий отчёт <ArrowRight size={16}/></button>
                 :<button className="primary" disabled={busy} onClick={()=>{setConsentProfession(selectedProfession);setConsentJob(null);setGeneralRecordingConsent(false);setGeneralShareConsent(false);}}>{generalAssessment?'Продолжить общее интервью':'Начать общее интервью'} <ArrowRight size={16}/></button>)}
@@ -214,13 +222,13 @@ export function CandidateHub(){
           </div>
           {consentProfession&&<div className="card market-assessment market-general-consent" aria-labelledby="general-consent-title">
             <span className="eyebrow">ПЕРЕД ОБЩИМ ИНТЕРВЬЮ</span><h2 id="general-consent-title">{consentProfession.name}</h2>
-            <p className="muted">Для разговора нужен микрофон. Камера не обязательна: если её нет, интервью пройдёт без видео. MIMAS сохранит ответы, а оценка будет предварительной. Подробное согласие на проверку событий браузера появится перед первым вопросом; расширение Chrome/Edge необязательно.</p>
+            <p className="muted">Для разговора нужен микрофон. Камера не обязательна: если её нет, интервью пройдёт без видео. Aitne сохранит ответы, а оценка будет предварительной. Подробное согласие на проверку событий браузера появится перед первым вопросом; расширение Chrome/Edge необязательно.</p>
             <label className="market-consent"><input type="checkbox" checked={generalRecordingConsent} onChange={event=>setGeneralRecordingConsent(event.target.checked)}/> Я согласен(на) на запись общего интервью и обработку моих ответов.</label>
             <label className="market-consent"><input type="checkbox" checked={generalShareConsent} onChange={event=>setGeneralShareConsent(event.target.checked)}/> Я разрешаю показывать мой общий рейтинг и краткий отчёт одобренным компаниям. Это необязательно, настройку можно изменить позже. Видео доступно только мне.</label>
-            <div className="button-row"><button className="primary" disabled={busy||!generalRecordingConsent} onClick={()=>void openGeneralInterview(consentProfession)}>{busy?<Loader2 size={17} className="spin"/>:<Video size={17}/>} Разрешить камеру и продолжить</button><button className="secondary" disabled={busy} onClick={()=>setConsentProfession(null)}>Отмена</button></div>
+            <div className="button-row"><button className="primary" disabled={busy||!generalRecordingConsent} onClick={()=>void openGeneralInterview(consentProfession)}>{busy?<Loader2 size={17} className="spin"/>:<Mic size={17}/>} Проверить устройства и продолжить</button><button className="secondary" disabled={busy} onClick={()=>setConsentProfession(null)}>Отмена</button></div>
           </div>}
         </section>
-        <section className="market-section" id="candidate-opportunities"><div className="market-heading"><div><span className="eyebrow">02 / ВАКАНСИИ</span><h2>Что вам подходит</h2></div><span className="badge">{jobs.filter(item=>item.match?.compatible).length} подходят из {jobs.length}</span></div>
+        <section className="market-section" id="candidate-opportunities"><div className="market-heading"><div><span className="eyebrow">03 / ВАКАНСИИ</span><h2>Что вам подходит</h2></div><span className="badge">{jobs.filter(item=>item.match?.compatible).length} подходят из {jobs.length}</span></div>
           {jobs.length===0?<div className="card market-empty"><BriefcaseBusiness size={26}/><h3>Пока нет вакансий с утверждённым интервью</h3><p className="muted">Новые вакансии появятся здесь после проверки вопросов работодателем.</p></div>:<div className="market-list">{jobs.map(job=>{
             const assessment=assessmentFor(me,job.id);
             const done=Boolean(assessment?.report);
@@ -239,11 +247,10 @@ export function CandidateHub(){
             </article>;
           })}</div>}
         </section>
-        {historical.length>0&&<section className="market-section"><div className="market-heading"><div><span className="eyebrow">03 / ИСТОРИЯ</span><h2>Мои прежние интервью</h2></div></div><div className="market-list">{historical.map(([id,assessment])=>{const past=me.assessment_opportunities?.[id]||{id,title:'Вакансия больше не опубликована',company_name:'Компания',status:'closed'};const done=Boolean(assessment.report||assessment.phase==='COMPLETED'||assessment.status==='completed');return <article className="card market-opportunity" key={id}><span className="eyebrow">{past.company_name}</span><h3>{past.title}</h3><span className="badge">{past.status==='closed'?'Вакансия закрыта':'Вакансия недоступна'}</span><p className="muted">Ваше интервью и отчёт сохраняются даже после закрытия вакансии.</p>{done?<button className="secondary" disabled={busy} onClick={()=>void openInterview(past,true)}>Открыть отчёт <ArrowRight size={16}/></button>:<button className="secondary" disabled={busy} onClick={()=>{setConsentJob(past);setConsent(false);}}>Продолжить интервью <ArrowRight size={16}/></button>}</article>;})}</div></section>}
-        {consentJob&&<section className="card market-assessment" id="candidate-interview" aria-labelledby="market-consent-title"><span className="eyebrow">04 / ДОПОЛНИТЕЛЬНОЕ ИНТЕРВЬЮ</span><h2 id="market-consent-title">{consentJob.title} · {consentJob.company_name}</h2><p className="muted">MIMAS запросит доступ к камере и микрофону, запишет видео и ответы, передаст их для AI-оценки. Для голосового интервью нужны работающие камера и микрофон. Отчёт и запись смогут просматривать вы и компания «{consentJob.company_name}». Запись удаляется через 30 дней, текстовый отчёт сохраняется. Окончательное решение о найме принимает человек. Интервью проверяет знания и решения рабочих ситуаций, но не подтверждает практический навык или допуск к работе. Перед первым вопросом MIMAS отдельно запросит согласие на наблюдение за событиями браузера. На Windows отдельная программа не нужна. Расширение Chrome/Edge для проверки известных вкладок можно подключить по желанию.</p>
+        {historical.length>0&&<section className="market-section"><div className="market-heading"><div><span className="eyebrow">ИСТОРИЯ</span><h2>Мои прежние интервью</h2></div></div><div className="market-list">{historical.map(([id,assessment])=>{const past=me.assessment_opportunities?.[id]||{id,title:'Вакансия больше не опубликована',company_name:'Компания',status:'closed'};const done=Boolean(assessment.report||assessment.phase==='COMPLETED'||assessment.status==='completed');return <article className="card market-opportunity" key={id}><span className="eyebrow">{past.company_name}</span><h3>{past.title}</h3><span className="badge">{past.status==='closed'?'Вакансия закрыта':'Вакансия недоступна'}</span><p className="muted">Ваше интервью и отчёт сохраняются даже после закрытия вакансии.</p>{done?<button className="secondary" disabled={busy} onClick={()=>void openInterview(past,true)}>Открыть отчёт <ArrowRight size={16}/></button>:<button className="secondary" disabled={busy} onClick={()=>{setConsentJob(past);setConsent(false);}}>Продолжить интервью <ArrowRight size={16}/></button>}</article>;})}</div></section>}
+        {consentJob&&<section className="card market-assessment" id="candidate-interview" aria-labelledby="market-consent-title"><span className="eyebrow">04 / ДОПОЛНИТЕЛЬНОЕ ИНТЕРВЬЮ</span><h2 id="market-consent-title">{consentJob.title} · {consentJob.company_name}</h2><p className="muted">Aitne запросит доступ к камере и микрофону, запишет видео и ответы, передаст их для AI-оценки. Для голосового интервью нужны работающие камера и микрофон. Отчёт и запись смогут просматривать вы и компания «{consentJob.company_name}». Запись удаляется через 30 дней, текстовый отчёт сохраняется. Окончательное решение о найме принимает человек. Интервью проверяет знания и решения рабочих ситуаций, но не подтверждает практический навык или допуск к работе. Перед первым вопросом Aitne отдельно запросит согласие на наблюдение за событиями браузера. На Windows отдельная программа не нужна. Расширение Chrome/Edge для проверки известных вкладок можно подключить по желанию.</p>
           <label className="market-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Я согласен(на) на запись интервью и передачу результата этой компании.</label>
-          <div className="button-row"><button className="primary" disabled={busy||!consent} onClick={()=>void openInterview(consentJob)}>{busy?<Loader2 size={17} className="spin"/>:<Video size={17}/>} Разрешить камеру и продолжить</button><button className="secondary" disabled={busy} onClick={()=>setConsentJob(null)}>Отмена</button></div>
-          <p className="tiny muted">Без микрофона интервью не начнётся. Камера не обязательна: без неё интервью пройдёт без видео.</p>
+          <div className="button-row"><button className="primary" disabled={busy||!consent} onClick={()=>void openInterview(consentJob)}>{busy?<Loader2 size={17} className="spin"/>:<Mic size={17}/>} Проверить устройства и продолжить</button><button className="secondary" disabled={busy} onClick={()=>setConsentJob(null)}>Отмена</button></div>
         </section>}
       </>}
       <p className="market-footer"><ShieldCheck size={15}/> AI-оценка предварительная и не заменяет проверку практических навыков и допусков.</p>

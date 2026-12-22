@@ -132,7 +132,7 @@ class YandexBudget:
         # Expired uncertain requests must commit as spent even when a new
         # reservation cannot be admitted.
         if exceeded:
-            raise BudgetExceeded('Месячный лимит AI MIMAS исчерпан.')
+            raise BudgetExceeded('Месячный лимит AI Aitne исчерпан.')
         return entry_id
 
     def settle(self, reservation_id: str, actual_rub, usage: dict | None = None):

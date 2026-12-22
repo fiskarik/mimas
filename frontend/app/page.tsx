@@ -30,6 +30,12 @@ function Badge({children, tone = ''}: {children: React.ReactNode; tone?: string}
 function ErrorBox({text}: {text: string}) {return text ? <div role="alert" className="error-box">{text}</div> : null;}
 
 export default function Page() {
+  const [session, setSession] = useState(0);
+  // Remount the whole workspace so forms, consents and one-time keys cannot survive logout.
+  function resetSession() {
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    setSession(previous => previous + 1);
+  }
   const [ai, setAi] = useState(false);
   const [company, setCompany] = useState(false);
   const [candidateHub, setCandidateHub] = useState(false);
@@ -44,7 +50,10 @@ export default function Page() {
     setRoute(url.searchParams.has('join') ? {id: url.searchParams.get('join')!, token: url.hash.slice(1)} : null);
   }, []);
   if (route === undefined) return <div className="loading"><Loader2 className="spin"/> Загружаем пространство…</div>;
-  return route ? <div className="market"><header className="market-header"><a href="/" className="brand-word" aria-label="MIMAS — на главную"><BrandLogo tone="light" width={145}/></a></header><main className="market-main"><span className="eyebrow">СТАРОЕ ПРИГЛАШЕНИЕ</span><h1>Интервью теперь привязано к вакансии.</h1><p className="muted">Эта ссылка относится к прежней версии MIMAS. Создайте профиль кандидата, выберите вакансию и начните новое интервью.</p><a className="primary" href="/?view=candidate">Открыть кабинет кандидата <ArrowRight size={16}/></a></main></div> : candidateHub ? <CandidateHub/> : employerHub || company ? <EmployerHub/> : ai ? <CandidateHub/> : <Landing onCompany={() => {window.location.href = '/?view=employer';}}/>;
+  if (route) return <div className="market"><header className="market-header"><a href="/" className="brand-word" aria-label="Aitne — на главную"><BrandLogo tone="light" width={145}/></a></header><main className="market-main"><span className="eyebrow">СТАРОЕ ПРИГЛАШЕНИЕ</span><h1>Интервью теперь привязано к вакансии.</h1><p className="muted">Эта ссылка относится к прежней версии Aitne. Создайте профиль кандидата, выберите вакансию и начните новое интервью.</p><a className="primary" href="/?view=candidate">Открыть кабинет кандидата <ArrowRight size={16}/></a></main></div>;
+  if (candidateHub || ai) return <CandidateHub key={session} onLogout={resetSession}/>;
+  if (employerHub || company) return <EmployerHub key={session} onLogout={resetSession}/>;
+  return <Landing onCompany={() => {window.location.href = '/?view=employer';}}/>;
 }
 
 function Company() {

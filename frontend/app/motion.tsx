@@ -87,7 +87,7 @@ export function IntelligenceSection() {
     {label: 'Вывод', title: 'У оценки есть основания', text: 'В отчёте видны ответы и навыки, которые ещё стоит проверить на рабочем месте.', code: 'Устный ответ ≠ работа на практике', detail: 'Решение о найме — за человеком'},
   ];
   return <section className="intelligence-section" id="intelligence" aria-labelledby="intelligence-title">
-    <div className="intelligence-heading"><span className="small-kicker"><span/> MIMAS / КАНДИДАТ И ИИ</span><h2 id="intelligence-title">Два участника.<br/><span>Одна понятная картина.</span></h2><p>Кандидат объясняет рабочую задачу.<br/>ИИ помогает увидеть ход решения.</p></div>
+    <div className="intelligence-heading"><span className="small-kicker"><span/> AITNE / КАНДИДАТ И ИИ</span><h2 id="intelligence-title">Два участника.<br/><span>Одна понятная картина.</span></h2><p>Кандидат объясняет рабочую задачу.<br/>ИИ помогает увидеть ход решения.</p></div>
     <div className="intelligence-grid">
       <article className="intelligence-card">
         <div className="collaboration-scene motion-scene" role="img" aria-label="Кандидат и ИИ обсуждают рабочую задачу">

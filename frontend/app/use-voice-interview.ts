@@ -200,7 +200,7 @@ export function useVoiceInterview(onSession:(session:Session)=>void){
           sound.onended=()=>playing.current.delete(sound);
           const when=Math.max(context.currentTime+0.025,playbackAt.current);
           sound.start(when);playbackAt.current=when+sound.buffer.duration;setPhase('speaking');
-        }catch{setError('Не удалось воспроизвести речь MIMAS. Подключитесь повторно.');}
+        }catch{setError('Не удалось воспроизвести речь Aitne. Подключитесь повторно.');}
         return;
       }
       if(message.type==='transcript'&&message.text&&(message.speaker==='candidate'||message.speaker==='mimas')){

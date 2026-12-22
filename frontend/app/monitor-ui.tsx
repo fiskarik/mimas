@@ -30,8 +30,8 @@ function timeValue(value:string|number){
 }
 export function observationText(item:MonitorObservation){
   const product=item.product_name||item.product_id||'Помощник';
-  if(item.kind==='agent_offline')return item.state==='cleared'?'Связь с Windows-помощником восстановлена.':'Windows-помощник потерял связь с MIMAS.';
-  if(item.kind==='extension_offline')return item.state==='cleared'?'Связь с расширением восстановлена.':'Расширение браузера потеряло связь с MIMAS.';
+  if(item.kind==='agent_offline')return item.state==='cleared'?'Связь с Windows-помощником восстановлена.':'Windows-помощник потерял связь с Aitne.';
+  if(item.kind==='extension_offline')return item.state==='cleared'?'Связь с расширением восстановлена.':'Расширение браузера потеряло связь с Aitne.';
   if(item.state==='cleared')return 'Совпадение с «'+product+'» больше не обнаруживается.';
   switch(item.kind){
     case 'running_process':return 'Обнаружена запущенная программа «'+product+'».';
@@ -123,7 +123,7 @@ export function CandidateMonitorPanel({monitor,kind='additional'}:{monitor:Candi
     <p className="muted">Страница отмечает уход из окна интервью, но не видит названия других программ. Необязательное расширение Chrome/Edge проверяет вкладки с известными помощниками и передаёт только совпадения. Список программ, адреса остальных вкладок, скриншоты и содержимое окон не передаются. Предупреждение не снижает оценку и не означает отказа.</p>
     {!status.consented?<div className="monitor-consent"><label className="market-consent"><input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)}/> {kind==='general'?'Я согласен(на) на проверку во время общего интервью. Совпадения могут войти в общий отчёт для одобренных компаний.':'Я согласен(на) на проверку во время интервью и передачу совпадений компании по этой вакансии.'}</label><button type="button" className="primary" disabled={!accepted||busy} onClick={()=>void consent()}>Подтвердить проверку</button></div>
       :<><p className="note"><CheckCircle2 size={16}/> Согласие подтверждено. Можно начать интервью без дополнительных программ и расширений.</p>
-        <p className="tiny muted">Если хотите проверить вкладки известных помощников, установите расширение Chrome/Edge из пакета команды MIMAS, выберите адрес интервью и введите одноразовый код. Это необязательно: отсутствие расширения не мешает интервью и не влияет на оценку.</p>
+        <p className="tiny muted">Если хотите проверить вкладки известных помощников, установите расширение Chrome/Edge из пакета команды Aitne, выберите адрес интервью и введите одноразовый код. Это необязательно: отсутствие расширения не мешает интервью и не влияет на оценку.</p>
         <ConnectionLine label="Расширение Chrome/Edge (необязательно)" component={status.components.extension} code={codes.extension} busy={busy} onPair={()=>void pair('extension')}/>
       </>}
     {error&&<p role="alert" className="error-box">{error}</p>}

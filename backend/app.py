@@ -23,7 +23,7 @@ COMPANY_KEY = os.getenv('COMPANY_KEY', '')
 if os.getenv('MIMAS_ENV', '').lower() == 'production' and not COMPANY_KEY:
     raise RuntimeError('Production requires the legacy COMPANY_KEY to preserve its reports')
 database = Database(DATABASE_URL)
-app = FastAPI(title='MIMAS', version='0.3.0')
+app = FastAPI(title='Aitne', version='0.3.0')
 
 @app.on_event('startup')
 def setup_legacy_company():

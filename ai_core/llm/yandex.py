@@ -97,7 +97,7 @@ class YandexProvider:
         prompt = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
         schema_json = json.dumps(schema, ensure_ascii=False, separators=(',', ':'))
         if len(system) + len(prompt) + len(schema_json) > 120_000:
-            raise ProviderError('Yandex request exceeds the MIMAS input limit.', 'input_too_large')
+            raise ProviderError('Yandex request exceeds the Aitne input limit.', 'input_too_large')
         instructions = system + '\nОтвечай только объектом JSON.'
         if schema:
             instructions += '\nJSON Schema:\n' + schema_json

@@ -9,9 +9,9 @@ const answer = 'Спокойно выслушаю покупателя, пров
 const words = answer.split(' ');
 const phaseStarts = [0, 4200, 11000, 14000];
 const phases = [
-  {label: 'Вопрос', title: 'MIMAS задаёт рабочую ситуацию', detail: 'Продавец-кассир · обслуживание покупателей', icon: MessageCircle},
+  {label: 'Вопрос', title: 'Aitne задаёт рабочую ситуацию', detail: 'Продавец-кассир · обслуживание покупателей', icon: MessageCircle},
   {label: 'Ответ', title: 'Кандидат объясняет свои действия', detail: 'Голос превращается в текст ответа', icon: Mic},
-  {label: 'Разбор', title: 'MIMAS разбирает ответ', detail: 'Выделяем основания и вопросы для уточнения', icon: Loader2},
+  {label: 'Разбор', title: 'Aitne разбирает ответ', detail: 'Выделяем основания и вопросы для уточнения', icon: Loader2},
   {label: 'Результат', title: 'За каждым выводом — слова кандидата', detail: 'Ответ и разбор доступны в отчёте', icon: CheckCheck},
 ];
 
@@ -73,7 +73,7 @@ export function LandingInterviewPreview() {
   const count = sequence.phase === 1 && sequence.motion && !sequence.manual ? Math.max(1, Math.ceil((sequence.elapsed - phaseStarts[1]) / 6800 * words.length)) : words.length;
   const complete = sequence.phase === 3;
   return <section ref={sequence.ref} className="lp-showcase" id="intelligence" aria-labelledby="lp-showcase-title">
-    <div className="lp-section-head"><span className="lp-eyebrow"><BrandLogo tone="light" width={68}/> ВНУТРИ MIMAS</span><h2 id="lp-showcase-title">Рабочая ситуация.<br/><em>Живой ответ.</em></h2><p>Посмотрите, как разговор о работе превращается в понятный отчёт по навыкам.</p></div>
+    <div className="lp-section-head"><span className="lp-eyebrow"><BrandLogo tone="light" width={68}/> ВНУТРИ AITNE</span><h2 id="lp-showcase-title">Рабочая ситуация.<br/><em>Живой ответ.</em></h2><p>Посмотрите, как разговор о работе превращается в понятный отчёт по навыкам.</p></div>
     <div className="lp-console" data-phase={sequence.phase} data-playing={sequence.playing}
       onMouseEnter={() => sequence.setHovered(true)} onMouseLeave={() => sequence.setHovered(false)}
       onFocusCapture={() => sequence.setFocused(true)} onBlurCapture={event => {if (!event.currentTarget.contains(event.relatedTarget as Node|null)) sequence.setFocused(false);}}>
@@ -81,9 +81,9 @@ export function LandingInterviewPreview() {
       <div className="lp-console-status"><span className={'lp-status-icon'+(sequence.phase===2?' lp-spin':'')}><StatusIcon size={20}/></span><div><strong>{stage.title}</strong><span>{stage.detail}</span></div><span className="lp-status-step">0{sequence.phase+1} / 04</span></div>
       <div className="lp-dialog-grid">
         <div className="lp-portrait"><RetailPortrait/><div className="lp-portrait-top"><span>ПРОДАВЕЦ-КАССИР</span><strong>Анна</strong></div><span className="lp-camera-badge"><Video size={13}/> Образец интерфейса</span><div className="lp-portrait-bottom"><div className={'lp-wave'+(sequence.phase===1?' is-speaking':'')} aria-hidden="true">{Array.from({length:25},(_,i)=><i key={i} style={{height:10+Math.abs(Math.sin(i*1.7))*23+'px',animationDelay:i*.07+'s'}}/>)}</div><span>{sequence.phase===1?'Кандидат отвечает':complete?'Ответ сохранён':'Голосовое интервью'}</span><Headphones size={17}/></div></div>
-        <div className="lp-transcript"><div className="lp-panel-label"><MessageCircle size={15}/> СТЕНОГРАММА <span>RU</span></div><article className="lp-transcript-question"><span>MIMAS</span><p>{question}</p></article><article className={'lp-transcript-answer'+(sequence.phase===0?' is-waiting':'')}><span>АННА</span><p aria-live="off">{sequence.phase===0?'Сейчас прозвучит ответ кандидата…':words.slice(0,count).join(' ')}{sequence.phase===1&&<i className="lp-text-caret" aria-hidden="true"/>}</p></article><div className="lp-transcript-foot"><ShieldCheck size={14}/> Слова кандидата сохраняются в отчёте</div></div>
+        <div className="lp-transcript"><div className="lp-panel-label"><MessageCircle size={15}/> СТЕНОГРАММА <span>RU</span></div><article className="lp-transcript-question"><span>AITNE</span><p>{question}</p></article><article className={'lp-transcript-answer'+(sequence.phase===0?' is-waiting':'')}><span>АННА</span><p aria-live="off">{sequence.phase===0?'Сейчас прозвучит ответ кандидата…':words.slice(0,count).join(' ')}{sequence.phase===1&&<i className="lp-text-caret" aria-hidden="true"/>}</p></article><div className="lp-transcript-foot"><ShieldCheck size={14}/> Слова кандидата сохраняются в отчёте</div></div>
       </div>
-      <div className="lp-result-strip"><span className="lp-result-heading"><ClipboardCheck size={17}/>{complete?'Основания оценки':'Разбор ответа'}</span><div className={complete?'lp-result-copy is-ready':'lp-result-copy'}><strong>{complete?'Работа с покупателем · подход описан':'От ответа — к разбору навыков'}</strong><p>{complete?'Проверяет ценник, привлекает ответственного и объясняет покупателю свои действия.':'MIMAS сопоставляет объяснение с критериями и отмечает, что стоит уточнить.'}</p></div><span className={'lp-result-check'+(complete?' is-ready':'')}><Check size={20}/></span></div>
+      <div className="lp-result-strip"><span className="lp-result-heading"><ClipboardCheck size={17}/>{complete?'Основания оценки':'Разбор ответа'}</span><div className={complete?'lp-result-copy is-ready':'lp-result-copy'}><strong>{complete?'Работа с покупателем · подход описан':'От ответа — к разбору навыков'}</strong><p>{complete?'Проверяет ценник, привлекает ответственного и объясняет покупателю свои действия.':'Aitne сопоставляет объяснение с критериями и отмечает, что стоит уточнить.'}</p></div><span className={'lp-result-check'+(complete?' is-ready':'')}><Check size={20}/></span></div>
       <div className="lp-phase-controls" aria-label="Этапы примера интервью">{phases.map((phase,index)=><button key={phase.label} type="button" aria-pressed={index===sequence.phase} onClick={()=>sequence.select(index)}><span>0{index+1}</span>{phase.label}<i aria-hidden="true"/></button>)}</div>
     </div>
     <div className="lp-facts"><span><strong>Одно</strong> общее интервью</span><span><Clock3 size={17}/><strong>До 20 минут</strong> на разговор</span><span><FileText size={17}/>Ответы и основания <strong>в отчёте</strong></span></div>
